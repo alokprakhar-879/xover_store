@@ -1,23 +1,26 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, X, Smartphone, Share } from "lucide-react";
+import { Download, X, Smartphone, Share, Monitor } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+type DeviceType = "android" | "ios" | "desktop";
+
 export function InstallAppPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [dismissed, setDismissed] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
-  const [isIos, setIsIos] = useState(false);
+  const [device, setDevice] = useState<DeviceType>("desktop");
+  const [inAppBrowser, setInAppBrowser] = useState(false);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
 
     const standalone =
@@ -29,7 +32,11 @@ export function InstallAppPrompt() {
     }
 
     const ua = window.navigator.userAgent.toLowerCase();
-    setIsIos(/iphone|ipad|ipod/.test(ua));
+    if (/iphone|ipad|ipod/.test(ua)) setDevice("ios");
+    else if (/android/.test(ua)) setDevice("android");
+    else setDevice("desktop");
+
+    setInAppBrowser(/wv|fbav|fban|instagram|whatsapp|line|snapchat/.test(ua));
 
     if (sessionStorage.getItem("xover_install_dismissed") === "1") {
       setDismissed(true);
@@ -87,7 +94,7 @@ export function InstallAppPrompt() {
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 no-print max-w-[calc(100vw-2rem)]">
       {showHelp && (
-        <div className="w-64 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl text-xs text-slate-700 space-y-2.5">
+        <div className="w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl text-xs text-slate-700 space-y-2.5">
           <div className="flex items-center justify-between gap-2 font-bold text-[#0f2042]">
             <div className="flex items-center gap-2 min-w-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -97,7 +104,11 @@ export function InstallAppPrompt() {
                 className="h-8 w-8 rounded-lg border border-slate-200 bg-white object-contain shrink-0"
               />
               <span className="flex items-center gap-1 truncate">
-                <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                {device === "desktop" ? (
+                  <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                ) : (
+                  <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                )}
                 Install XOVER App
               </span>
             </div>
@@ -110,17 +121,33 @@ export function InstallAppPrompt() {
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          {isIos ? (
-            <p className="leading-relaxed">
-              Tap the <Share className="inline h-3.5 w-3.5 text-blue-700 mx-0.5" />{" "}
-              <strong>Share</strong> button in Safari, then choose{" "}
-              <strong>&ldquo;Add to Home Screen&rdquo;</strong>.
-            </p>
+
+          {device === "ios" ? (
+            <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+              <li>Open this page in <strong>Safari</strong>.</li>
+              <li>
+                Tap <Share className="inline h-3.5 w-3.5 text-blue-700 mx-0.5" />{" "}
+                <strong>Share</strong> at the bottom.
+              </li>
+              <li>Tap <strong>&ldquo;Add to Home Screen&rdquo;</strong> → <strong>Add</strong>.</li>
+            </ol>
+          ) : device === "android" ? (
+            inAppBrowser ? (
+              <p className="leading-relaxed">
+                Open this link in <strong>Google Chrome</strong>, tap the menu (<strong>⋮</strong>),
+                and choose <strong>&ldquo;Install app&rdquo;</strong> or{" "}
+                <strong>&ldquo;Add to Home screen&rdquo;</strong>.
+              </p>
+            ) : (
+              <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                <li>Tap your browser menu (<strong>⋮</strong> or <strong>≡</strong>).</li>
+                <li>Tap <strong>&ldquo;Install app&rdquo;</strong> or <strong>&ldquo;Add to Home screen&rdquo;</strong>.</li>
+                <li>Confirm <strong>Install</strong> to place XOVER on your home screen.</li>
+              </ol>
+            )
           ) : (
             <p className="leading-relaxed">
-              Open your browser menu (<strong>⋮</strong>) and tap{" "}
-              <strong>&ldquo;Install app&rdquo;</strong> or{" "}
-              <strong>&ldquo;Add to Home screen&rdquo;</strong> for instant Android/desktop access.
+              Click the <strong>Install icon</strong> in the Chrome / Edge address bar (top-right), or open the browser menu → <strong>Save and share → Install XOVER Store</strong>.
             </p>
           )}
         </div>
@@ -144,7 +171,9 @@ export function InstallAppPrompt() {
               <Download className="h-3 w-3 text-blue-700" />
               Download App
             </div>
-            <div className="text-[10px] text-slate-500">XOVER Store</div>
+            <div className="text-[10px] text-slate-500">
+              {device === "android" ? "Android & Web" : device === "ios" ? "iPhone & iPad" : "XOVER Store"}
+            </div>
           </div>
         </button>
         <button
