@@ -1,15 +1,49 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Search, Loader2 } from "lucide-react";
+import { Plus, Pencil, Search, Loader2, CheckCircle2, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
-import type { Category, Product, Season } from "@/types/database";
+import {
+  ALPHA_SIZES,
+  FREE_SIZES,
+  NUMERIC_SIZES,
+  type Category,
+  type Product,
+  type Season,
+} from "@/types/database";
 import { formatINR } from "@/lib/utils";
+
+interface SchoolVariantRow {
+  id: string;
+  school_id: string;
+  sku: string;
+  size_label: string;
+  color: string;
+  selling_price: number;
+  cost_price: number;
+  is_active: boolean;
+  school?: { id: string; name: string; code: string } | null;
+  stock?: Array<{ quantity: number }>;
+}
+
+interface MasterVariantRow {
+  id: string;
+  size_label: string;
+  color: string;
+  default_selling_price: number;
+  cost_price: number;
+}
+
+interface SchoolAssignmentRow {
+  id: string;
+  school_id: string;
+  school?: { id: string; name: string; code: string } | null;
+}
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -32,6 +66,17 @@ export default function AdminProductsPage() {
     description: "",
   });
 
+  // Size-Wise Pricing State (inside Edit Product modal)
+  const [loadingSizes, setLoadingSizes] = useState(false);
+  const [schoolAssignments, setSchoolAssignments] = useState<SchoolAssignmentRow[]>([]);
+  const [schoolVariants, setSchoolVariants] = useState<SchoolVariantRow[]>([]);
+  const [masterVariants, setMasterVariants] = useState<MasterVariantRow[]>([]);
+  const [selectedSchoolScope, setSelectedSchoolScope] = useState<string>("MASTER");
+  const [selectedSize, setSelectedSize] = useState<string>("");
+  const [sizeSellingPrice, setSizeSellingPrice] = useState<string>("");
+  const [sizeCostPrice, setSizeCostPrice] = useState<string>("");
+  const [savingSizePrice, setSavingSizePrice] = useState(false);
+
   const load = useCallback(async () => {
     const [pRes, sRes, cRes] = await Promise.all([
       fetch("/api/products"),
@@ -47,8 +92,80 @@ export default function AdminProductsPage() {
     load();
   }, [load]);
 
+  const loadSizePrices = useCallback(async (productId: string, preferredSchoolId?: string) => {
+    setLoadingSizes(true);
+    try {
+      const res = await fetch(`/api/products/${productId}/size-prices`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const assigns: SchoolAssignmentRow[] = data.school_assignments ?? [];
+      const sVars: SchoolVariantRow[] = data.school_variants ?? [];
+      const mVars: MasterVariantRow[] = data.master_variants ?? [];
+      setSchoolAssignments(assigns);
+      setSchoolVariants(sVars);
+      setMasterVariants(mVars);
+
+      const defaultScope =
+        preferredSchoolId && (preferredSchoolId === "MASTER" || assigns.some((a) => a.school_id === preferredSchoolId))
+          ? preferredSchoolId
+          : assigns.length > 0
+          ? assigns[0].school_id
+          : "MASTER";
+      setSelectedSchoolScope(defaultScope);
+    } finally {
+      setLoadingSizes(false);
+    }
+  }, []);
+
+  // Derive supported size dropdown options from product's format + any existing configured sizes
+  const availableSizes = React.useMemo(() => {
+    const fmt = editing?.size_format || form.size_format;
+    const base: string[] =
+      fmt === "ALPHA"
+        ? [...ALPHA_SIZES]
+        : fmt === "FREE"
+        ? [...FREE_SIZES]
+        : [...NUMERIC_SIZES];
+
+    const configured =
+      selectedSchoolScope === "MASTER"
+        ? masterVariants.map((m) => m.size_label)
+        : schoolVariants.filter((v) => v.school_id === selectedSchoolScope).map((v) => v.size_label);
+
+    return Array.from(new Set([...base, ...configured]));
+  }, [editing, form.size_format, selectedSchoolScope, masterVariants, schoolVariants]);
+
+  // Sync price inputs whenever selectedSchoolScope or selectedSize changes
+  useEffect(() => {
+    if (!editing) return;
+    const activeSize = selectedSize && availableSizes.includes(selectedSize) ? selectedSize : availableSizes[0] || "";
+    if (activeSize !== selectedSize) {
+      setSelectedSize(activeSize);
+      return;
+    }
+    if (!activeSize) {
+      setSizeSellingPrice("");
+      setSizeCostPrice("");
+      return;
+    }
+
+    if (selectedSchoolScope === "MASTER") {
+      const m = masterVariants.find((v) => v.size_label === activeSize);
+      setSizeSellingPrice(m ? String(m.default_selling_price) : "");
+      setSizeCostPrice(m ? String(m.cost_price) : String(editing.cost_price ?? 0));
+    } else {
+      const sv = schoolVariants.find((v) => v.school_id === selectedSchoolScope && v.size_label === activeSize);
+      setSizeSellingPrice(sv ? String(sv.selling_price) : "");
+      setSizeCostPrice(sv ? String(sv.cost_price) : String(editing.cost_price ?? 0));
+    }
+  }, [editing, selectedSchoolScope, selectedSize, availableSizes, schoolVariants, masterVariants]);
+
   const openNew = () => {
     setEditing(null);
+    setSchoolAssignments([]);
+    setSchoolVariants([]);
+    setMasterVariants([]);
+    setSelectedSize("");
     setForm({
       name: "",
       sku_prefix: "",
@@ -78,7 +195,9 @@ export default function AdminProductsPage() {
       tax_rate: String(p.tax_rate ?? 0),
       description: p.description || "",
     });
+    setSelectedSize("");
     setOpen(true);
+    loadSizePrices(p.id);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -112,11 +231,60 @@ export default function AdminProductsPage() {
         toast.error(data.error || "Failed to save product");
         return;
       }
-      toast.success(editing ? "Product updated" : "Product created");
-      setOpen(false);
+      toast.success(editing ? "Product details updated" : "Product created");
+      if (!editing) {
+        setOpen(false);
+      } else {
+        setEditing(data.product);
+      }
       load();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveSingleSizePrice = async () => {
+    if (!editing || !selectedSize) return;
+    const sellNum = Number(sizeSellingPrice);
+    const costNum = Number(sizeCostPrice || 0);
+    if (sizeSellingPrice.trim() === "" || Number.isNaN(sellNum) || sellNum < 0) {
+      toast.error("Enter a valid Selling Price (₹).");
+      return;
+    }
+    if (Number.isNaN(costNum) || costNum < 0) {
+      toast.error("Enter a valid Cost Price (₹).");
+      return;
+    }
+
+    const existingSchoolVar =
+      selectedSchoolScope !== "MASTER"
+        ? schoolVariants.find((v) => v.school_id === selectedSchoolScope && v.size_label === selectedSize)
+        : null;
+
+    setSavingSizePrice(true);
+    try {
+      const res = await fetch(`/api/products/${editing.id}/size-prices`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          school_product_variant_id: existingSchoolVar?.id ?? null,
+          school_id: selectedSchoolScope !== "MASTER" ? selectedSchoolScope : null,
+          size_label: selectedSize,
+          selling_price: sellNum,
+          cost_price: costNum,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update size price.");
+        return;
+      }
+      toast.success(
+        `Size ${selectedSize} price updated to ${formatINR(sellNum)} (other sizes unchanged).`
+      );
+      await loadSizePrices(editing.id, selectedSchoolScope);
+    } finally {
+      setSavingSizePrice(false);
     }
   };
 
@@ -126,13 +294,32 @@ export default function AdminProductsPage() {
       p.sku_prefix.toLowerCase().includes(search.toLowerCase())
   );
 
+  const visibleScopeVariants =
+    selectedSchoolScope === "MASTER"
+      ? masterVariants.map((m) => ({
+          id: m.id,
+          size_label: m.size_label,
+          selling_price: m.default_selling_price,
+          cost_price: m.cost_price,
+          stock_qty: null as number | null,
+        }))
+      : schoolVariants
+          .filter((v) => v.school_id === selectedSchoolScope)
+          .map((v) => ({
+            id: v.id,
+            size_label: v.size_label,
+            selling_price: v.selling_price,
+            cost_price: v.cost_price,
+            stock_qty: v.stock?.[0]?.quantity ?? 0,
+          }));
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0f2042]">Manage Products</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0f2042]">Manage Products</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Create master uniform products, then assign them to schools with independent size-wise prices.
+            One product → multiple sizes → independent selling price for each size &amp; school.
           </p>
         </div>
         <Button onClick={openNew}>
@@ -163,7 +350,7 @@ export default function AdminProductsPage() {
                   <th className="text-left px-3 py-3 font-semibold">Category</th>
                   <th className="text-center px-3 py-3 font-semibold">Sizes</th>
                   <th className="text-right px-3 py-3 font-semibold">Cost (Admin)</th>
-                  <th className="text-right px-4 py-3 font-semibold">Action</th>
+                  <th className="text-right px-4 py-3 font-semibold">Edit / Prices</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -192,6 +379,7 @@ export default function AdminProductsPage() {
                       <td className="px-4 py-3 text-right">
                         <Button size="sm" variant="outline" onClick={() => openEdit(p)}>
                           <Pencil className="h-3.5 w-3.5" />
+                          Edit
                         </Button>
                       </td>
                     </tr>
@@ -203,119 +391,279 @@ export default function AdminProductsPage() {
         </CardContent>
       </Card>
 
-      <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit Product" : "Create Master Product"}>
-        <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label>Season</Label>
-              <Select value={form.season_id} onChange={(e) => setForm({ ...form, season_id: e.target.value })}>
-                <option value="">None</option>
-                {seasons.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </Select>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={editing ? `Edit Product — ${editing.name}` : "Create Master Product"}
+        description={
+          editing
+            ? "Update product details or select any individual size below to set its own selling & cost price."
+            : "Pick a Category (Product Name & SKU Prefix auto-generate if left blank)."
+        }
+        maxWidthClass={editing ? "max-w-3xl" : "max-w-xl"}
+      >
+        <div className="space-y-6">
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Season</Label>
+                <Select value={form.season_id} onChange={(e) => setForm({ ...form, season_id: e.target.value })}>
+                  <option value="">None</option>
+                  {seasons.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Category *</Label>
+                <Select
+                  value={form.category_id}
+                  onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                  required
+                >
+                  <option value="">Select category...</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </Select>
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label>Category *</Label>
-              <Select
-                value={form.category_id}
-                onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-                required
-              >
-                <option value="">Select category...</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </Select>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2 space-y-1">
-              <Label>Product Name (optional)</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Auto-uses selected Category if blank"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <Label>Product Name (optional)</Label>
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Auto-uses selected Category if blank"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>SKU Prefix (optional)</Label>
+                <Input
+                  value={form.sku_prefix}
+                  onChange={(e) => setForm({ ...form, sku_prefix: e.target.value.toUpperCase() })}
+                  placeholder="Auto-generated"
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label>SKU Prefix (optional)</Label>
-              <Input
-                value={form.sku_prefix}
-                onChange={(e) => setForm({ ...form, sku_prefix: e.target.value.toUpperCase() })}
-                placeholder="Auto-generated"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="space-y-1">
-              <Label>Default Colour</Label>
-              <Input value={form.default_color} onChange={(e) => setForm({ ...form, default_color: e.target.value })} />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label>Default Colour</Label>
+                <Input value={form.default_color} onChange={(e) => setForm({ ...form, default_color: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Size Format</Label>
+                <Select
+                  value={form.size_format}
+                  onChange={(e) => setForm({ ...form, size_format: e.target.value as typeof form.size_format })}
+                >
+                  <option value="NUMERIC">Numeric (20–44)</option>
+                  <option value="ALPHA">Alpha (XS–XXXL)</option>
+                  <option value="FREE">Free Size</option>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Base Cost (₹)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.cost_price}
+                  onChange={(e) => setForm({ ...form, cost_price: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Min Stock Alert</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.min_stock_level}
+                  onChange={(e) => setForm({ ...form, min_stock_level: e.target.value })}
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label>Size Format</Label>
-              <Select
-                value={form.size_format}
-                onChange={(e) => setForm({ ...form, size_format: e.target.value as typeof form.size_format })}
-              >
-                <option value="NUMERIC">Numeric (20–44)</option>
-                <option value="ALPHA">Alpha (XS–XXXL)</option>
-                <option value="FREE">Free Size</option>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Cost Price (₹)</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.cost_price}
-                onChange={(e) => setForm({ ...form, cost_price: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Min Stock Alert</Label>
-              <Input
-                type="number"
-                min="0"
-                value={form.min_stock_level}
-                onChange={(e) => setForm({ ...form, min_stock_level: e.target.value })}
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <Label>GST / Tax Rate (%)</Label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                value={form.tax_rate}
-                onChange={(e) => setForm({ ...form, tax_rate: e.target.value })}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label>GST / Tax Rate (%)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={form.tax_rate}
+                  onChange={(e) => setForm({ ...form, tax_rate: e.target.value })}
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <Label>Description</Label>
+                <Input
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="Fabric & uniform details"
+                />
+              </div>
             </div>
-            <div className="sm:col-span-2 space-y-1">
-              <Label>Description</Label>
-              <Input
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Fabric & uniform details"
-              />
-            </div>
-          </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={saving}>
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {editing ? "Update Product" : "Create Product"}
-            </Button>
-          </div>
-        </form>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setOpen(false)}>Close</Button>
+              <Button type="submit" disabled={saving}>
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                {editing ? "Update Product Details" : "Create Product"}
+              </Button>
+            </div>
+          </form>
+
+          {/* DEDICATED INDIVIDUAL SIZE-WISE PRICING SECTION (Edit Product) */}
+          {editing && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-blue-700" />
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0f2042]">
+                      Individual Size-Wise Pricing
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      Select a size and update only its price. Stock &amp; other sizes stay untouched.
+                    </p>
+                  </div>
+                </div>
+                {loadingSizes && <Loader2 className="h-4 w-4 animate-spin text-blue-700" />}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>School Assignment</Label>
+                  <Select
+                    value={selectedSchoolScope}
+                    onChange={(e) => setSelectedSchoolScope(e.target.value)}
+                  >
+                    {schoolAssignments.map((a) => (
+                      <option key={a.school_id} value={a.school_id}>
+                        {a.school?.name || "School"} ({a.school?.code || ""})
+                      </option>
+                    ))}
+                    <option value="MASTER">Master Default (Unassigned fallback)</option>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label>Select Product Size *</Label>
+                  <Select
+                    value={selectedSize}
+                    onChange={(e) => setSelectedSize(e.target.value)}
+                  >
+                    {availableSizes.map((sz) => (
+                      <option key={sz} value={sz}>
+                        Size {sz}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              {/* Individual Selected Size Editor */}
+              <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-500">Product:</span>{" "}
+                    <span className="font-bold text-slate-900">{editing.name}</span>
+                  </div>
+                  <Badge variant="navy">Selected Size: {selectedSize || "—"}</Badge>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div className="space-y-1">
+                    <Label>Selling Price (₹) *</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 540"
+                      value={sizeSellingPrice}
+                      onChange={(e) => setSizeSellingPrice(e.target.value)}
+                      className="h-10 font-bold tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Cost Price (₹ — Admin only)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 320"
+                      value={sizeCostPrice}
+                      onChange={(e) => setSizeCostPrice(e.target.value)}
+                      className="h-10 tabular-nums"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="h-10 w-full"
+                    disabled={savingSizePrice || !selectedSize}
+                    onClick={handleSaveSingleSizePrice}
+                  >
+                    {savingSizePrice ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4" />
+                    )}
+                    Save Size {selectedSize} Price
+                  </Button>
+                </div>
+              </div>
+
+              {/* Existing Configured Sizes Summary Table (tap any row to edit) */}
+              {visibleScopeVariants.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="text-left px-3 py-2 font-semibold">Size</th>
+                        <th className="text-right px-3 py-2 font-semibold">Selling Price</th>
+                        <th className="text-right px-3 py-2 font-semibold">Cost Price</th>
+                        {selectedSchoolScope !== "MASTER" && (
+                          <th className="text-right px-3 py-2 font-semibold">Stock</th>
+                        )}
+                        <th className="text-right px-3 py-2 font-semibold">Quick Select</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {visibleScopeVariants.map((v) => (
+                        <tr
+                          key={v.id}
+                          className={v.size_label === selectedSize ? "bg-blue-50/70" : "hover:bg-slate-50"}
+                        >
+                          <td className="px-3 py-2 font-mono font-bold text-[#0f2042]">Size {v.size_label}</td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums">{formatINR(v.selling_price)}</td>
+                          <td className="px-3 py-2 text-right text-slate-600 tabular-nums">{formatINR(v.cost_price)}</td>
+                          {selectedSchoolScope !== "MASTER" && (
+                            <td className="px-3 py-2 text-right tabular-nums text-emerald-700 font-semibold">
+                              {v.stock_qty ?? 0} pcs
+                            </td>
+                          )}
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSize(v.size_label)}
+                              className="text-blue-700 font-semibold hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );
