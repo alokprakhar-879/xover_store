@@ -104,9 +104,6 @@ export function HomeLogin({ configured }: { configured: boolean }) {
                     <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Welcome Back</h1>
                   </div>
                 </div>
-                <p className="mt-2.5 text-xs sm:text-sm text-blue-100/85">
-                  Shopkeeper POS Sign In — enter the Login ID and Password issued by your Store Administrator.
-                </p>
               </div>
 
               <form onSubmit={handleLogin} className="p-6 sm:p-8 space-y-5 flex-1 flex flex-col justify-between">
@@ -188,24 +185,6 @@ export function HomeLogin({ configured }: { configured: boolean }) {
                     Store Management
                   </div>
                   <h2 className="text-lg font-bold text-[#0f2042] mt-1">Administrator Access</h2>
-                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                    Separate two-step authentication using your authorized Google account followed by
-                    real 6-digit Email OTP verification.
-                  </p>
-                  <ul className="mt-4 space-y-2 text-[11px] text-slate-600">
-                    <li className="flex items-center gap-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-                      Google OAuth Identity Check
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-                      Admin Email Allowlist Enforcement
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
-                      Single-Use 6-Digit Email OTP
-                    </li>
-                  </ul>
                 </div>
 
                 <div className="mt-6 pt-4 border-t border-slate-100">

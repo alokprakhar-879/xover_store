@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { LanguageProvider } from "@/components/language-provider";
-import { InstallAppPrompt } from "@/components/install-app-prompt";
 import "./globals.css";
 
 const inter = Inter({
@@ -52,7 +51,6 @@ export default function RootLayout({
       <body className="font-sans bg-[#f4f6fa] text-slate-900 min-h-screen antialiased">
         <LanguageProvider>
           {children}
-          <InstallAppPrompt />
           <Toaster
             position="top-right"
             richColors
