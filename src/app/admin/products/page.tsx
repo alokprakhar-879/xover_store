@@ -83,12 +83,16 @@ export default function AdminProductsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.category_id && !form.name.trim()) {
+      toast.error("Please select a Category.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         ...(editing ? { id: editing.id } : {}),
-        name: form.name,
-        sku_prefix: form.sku_prefix.toUpperCase(),
+        name: form.name.trim() || undefined,
+        sku_prefix: form.sku_prefix.trim() ? form.sku_prefix.trim().toUpperCase() : undefined,
         season_id: form.season_id || null,
         category_id: form.category_id || null,
         default_color: form.default_color || null,
@@ -201,27 +205,6 @@ export default function AdminProductsPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit Product" : "Create Master Product"}>
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2 space-y-1">
-              <Label>Product Name *</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="e.g. Half Sleeve Shirt"
-                required
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>SKU Prefix *</Label>
-              <Input
-                value={form.sku_prefix}
-                onChange={(e) => setForm({ ...form, sku_prefix: e.target.value.toUpperCase() })}
-                placeholder="HS-SHIRT"
-                required
-              />
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Season</Label>
@@ -233,13 +216,36 @@ export default function AdminProductsPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <Label>Category</Label>
-              <Select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
-                <option value="">None</option>
+              <Label>Category *</Label>
+              <Select
+                value={form.category_id}
+                onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                required
+              >
+                <option value="">Select category...</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2 space-y-1">
+              <Label>Product Name (optional)</Label>
+              <Input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Auto-uses selected Category if blank"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>SKU Prefix (optional)</Label>
+              <Input
+                value={form.sku_prefix}
+                onChange={(e) => setForm({ ...form, sku_prefix: e.target.value.toUpperCase() })}
+                placeholder="Auto-generated"
+              />
             </div>
           </div>
 
