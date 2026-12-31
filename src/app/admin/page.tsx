@@ -112,7 +112,10 @@ export default function AdminDashboardPage() {
     load();
   }, [load]);
 
-  useRealtimeTables(["stock", "sales", "payments", "schools"], load);
+  useRealtimeTables(
+    ["stock", "sales", "payments", "schools", "products", "school_product_variants", "audit_logs"],
+    load
+  );
 
   const s = data?.summary;
 

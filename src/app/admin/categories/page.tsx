@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
+import { useRealtimeTables, emitDataChanged } from "@/lib/use-realtime";
 import type { Category } from "@/types/database";
 
 export default function AdminCategoriesPage() {
@@ -25,6 +26,8 @@ export default function AdminCategoriesPage() {
     load();
   }, [load]);
 
+  useRealtimeTables(["categories", "products"], load);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -39,7 +42,12 @@ export default function AdminCategoriesPage() {
         toast.error(data.error || "Failed to add category");
         return;
       }
-      toast.success("Category added");
+      toast.success(
+        data.product
+          ? `Category & Master Product "${data.product.name}" added — ready to assign to any school!`
+          : "Category added"
+      );
+      emitDataChanged(["categories", "products"]);
       setOpen(false);
       setForm({ name: "", code: "", description: "" });
       load();

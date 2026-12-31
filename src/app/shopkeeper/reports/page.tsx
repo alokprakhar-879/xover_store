@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { formatINR } from "@/lib/utils";
 
 export default function ShopkeeperReportsPage() {
@@ -19,11 +20,17 @@ export default function ShopkeeperReportsPage() {
     };
   } | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     fetch("/api/analytics", { cache: "no-store" }).then(async (r) => {
       if (r.ok) setData(await r.json());
     });
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeTables(["sales", "payments", "stock"], load);
 
   const cash = data?.charts.paymentDistribution.find((x) => x.name === "Cash")?.value ?? 0;
   const upi = data?.charts.paymentDistribution.find((x) => x.name === "Online UPI")?.value ?? 0;

@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
 import { fetchProfilesMap } from "@/lib/profiles-map";
+import { slugCode } from "@/lib/utils";
 
 const stockEntrySchema = z.object({
-  school_product_variant_id: z.string().uuid(),
+  school_product_variant_id: z.string().uuid().optional().nullable(),
+  school_id: z.string().uuid().optional().nullable(),
+  product_id: z.string().uuid().optional().nullable(),
+  size_label: z.string().trim().min(1).max(20).optional().nullable(),
+  color: z.string().trim().max(40).optional().nullable(),
   quantity_change: z.number().int().refine((n) => n !== 0, "Quantity cannot be zero"),
   movement_type: z.enum([
     "OPENING_STOCK",
@@ -20,7 +25,8 @@ const stockEntrySchema = z.object({
 });
 
 /**
- * GET /api/inventory — Central Godown stock view + movement history (Admin only for cost & full history)
+ * GET /api/inventory — Central Godown stock view + ALL assigned school products
+ * (even those without configured sizes yet!) + movement history (Admin only).
  */
 export async function GET(request: Request) {
   const { user, response } = await requireAuth(["admin", "shopkeeper"]);
@@ -58,7 +64,22 @@ export async function GET(request: Request) {
   if (schoolId) vQuery = vQuery.eq("school_id", schoolId);
   if (user.role === "shopkeeper") vQuery = vQuery.eq("is_active", true);
 
-  const { data: rows, error } = await vQuery;
+  let spQuery = db
+    .from("school_products")
+    .select(
+      `
+      id, school_id, product_id, season_id, custom_name, custom_color, is_active,
+      school:schools(id, name, code),
+      product:products(id, name, sku_prefix, size_format, default_color, cost_price, min_stock_level, category:categories(id, name))
+    `
+    )
+    .eq("is_active", true);
+  if (schoolId) spQuery = spQuery.eq("school_id", schoolId);
+
+  const [{ data: rows, error }, { data: assignedProducts }] = await Promise.all([
+    vQuery,
+    spQuery,
+  ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   type VariantStockRow = {
@@ -108,11 +129,17 @@ export async function GET(request: Request) {
     }));
   }
 
-  return NextResponse.json({ items, movements });
+  return NextResponse.json({
+    items,
+    assigned_products: assignedProducts ?? [],
+    movements,
+  });
 }
 
 /**
- * POST /api/inventory — Atomic stock entry / adjustment (Admin ONLY)
+ * POST /api/inventory — Atomic stock entry / adjustment (Admin ONLY).
+ * Accepts either an existing school_product_variant_id OR (school_id, product_id, size_label)
+ * to auto-provision the variant for a freshly assigned school product!
  */
 export async function POST(request: Request) {
   const { user, response } = await requireAuth(["admin"]);
@@ -125,8 +152,58 @@ export async function POST(request: Request) {
 
   const db = dbClientForUser();
   const payload = parsed.data;
+  let variantId = payload.school_product_variant_id || null;
 
-  // Create or find supplier record if entered
+  // Auto-provision variant if Admin picked a freshly assigned product & size before configuring prices
+  if (!variantId) {
+    if (!payload.school_id || !payload.product_id || !payload.size_label) {
+      return NextResponse.json(
+        { error: "Select a valid School, Product, and Size." },
+        { status: 400 }
+      );
+    }
+
+    const [{ data: school }, { data: prod }, { data: sp }] = await Promise.all([
+      db.from("schools").select("id, code").eq("id", payload.school_id).maybeSingle(),
+      db.from("products").select("id, sku_prefix, default_color, season_id, cost_price, min_stock_level").eq("id", payload.product_id).maybeSingle(),
+      db.from("school_products").select("id, season_id, custom_color").eq("school_id", payload.school_id).eq("product_id", payload.product_id).maybeSingle(),
+    ]);
+
+    if (!school || !prod || !sp) {
+      return NextResponse.json({ error: "Product is not assigned to this school." }, { status: 404 });
+    }
+
+    const color = payload.color || sp.custom_color || prod.default_color || "Standard";
+    const sku = `${school.code}-${prod.sku_prefix}-${slugCode(payload.size_label, 10)}-${slugCode(color, 6)}`;
+    const sellingPrice = Math.max(0, Math.round(((Number(payload.purchase_cost ?? prod.cost_price) || 0) * 1.4) / 10) * 10);
+
+    const { data: createdVar, error: vErr } = await db
+      .from("school_product_variants")
+      .upsert(
+        {
+          school_id: school.id,
+          school_product_id: sp.id,
+          product_id: prod.id,
+          season_id: sp.season_id ?? prod.season_id,
+          sku,
+          size_label: payload.size_label,
+          color,
+          selling_price: sellingPrice,
+          cost_price: Number(payload.purchase_cost ?? prod.cost_price ?? 0),
+          min_stock_level: prod.min_stock_level ?? 5,
+          is_active: true,
+        },
+        { onConflict: "school_id,product_id,size_label,color" }
+      )
+      .select("id")
+      .single();
+
+    if (vErr || !createdVar) {
+      return NextResponse.json({ error: vErr?.message || "Failed to initialize size variant." }, { status: 400 });
+    }
+    variantId = createdVar.id;
+  }
+
   let supplierId: string | null = null;
   if (payload.supplier_name) {
     const { data: existing } = await db
@@ -148,7 +225,7 @@ export async function POST(request: Request) {
   }
 
   const { data, error } = await db.rpc("rpc_add_or_adjust_stock", {
-    p_school_product_variant_id: payload.school_product_variant_id,
+    p_school_product_variant_id: variantId,
     p_quantity_change: payload.quantity_change,
     p_movement_type: payload.movement_type,
     p_purchase_cost: payload.purchase_cost ?? null,
@@ -160,5 +237,5 @@ export async function POST(request: Request) {
   });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ result: data }, { status: 201 });
+  return NextResponse.json({ result: data, variant_id: variantId }, { status: 201 });
 }

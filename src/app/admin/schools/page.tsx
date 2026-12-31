@@ -18,6 +18,7 @@ import {
   type School,
   type Season,
 } from "@/types/database";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { formatINR } from "@/lib/utils";
 
 interface CatalogueItem {
@@ -89,6 +90,8 @@ export default function AdminSchoolsPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useRealtimeTables(["schools", "products", "seasons", "school_products", "school_product_variants", "stock"], loadAll);
 
   const loadCatalogue = async (schoolId: string) => {
     const res = await fetch(`/api/school-catalogue?school_id=${schoolId}`, { cache: "no-store" });

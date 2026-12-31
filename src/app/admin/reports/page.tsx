@@ -5,6 +5,7 @@ import { Download, Printer } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { downloadCsv, formatINR } from "@/lib/utils";
 
 interface ReportPayload {
@@ -53,6 +54,8 @@ export default function AdminReportsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeTables(["sales", "payments", "stock", "school_product_variants", "schools", "products"], load);
 
   const exportShopkeeperCsv = () => {
     if (!data) return;

@@ -24,7 +24,7 @@ import { Modal } from "@/components/ui/modal";
 import { UpiQrCard } from "@/components/upi-qr-card";
 import { InvoiceViewer, buildInvoicePayloadFromSale } from "@/components/invoice-viewer";
 import { formatINR, safeIdempotencyKey } from "@/lib/utils";
-import { useRealtimeTables } from "@/lib/use-realtime";
+import { useRealtimeTables, emitDataChanged } from "@/lib/use-realtime";
 import type {
   BusinessSettings,
   CartItem,
@@ -307,6 +307,7 @@ export default function ShopkeeperPosPage() {
       }
 
       if (paymentMethod === "CASH") {
+        emitDataChanged(["stock", "sales", "payments"]);
         toast.success(`Invoice ${data.sale.invoice_number} created! Stock updated.`);
         setCheckoutOpen(false);
         const invRes = await fetch(`/api/sales/${data.sale.sale_id}`, { cache: "no-store" });
@@ -362,6 +363,7 @@ export default function ShopkeeperPosPage() {
       }
 
       if (action === "CONFIRM") {
+        emitDataChanged(["stock", "sales", "payments"]);
         toast.success(`Payment verified! Invoice ${data.result.invoice_number} generated.`);
         setCheckoutOpen(false);
         const invRes = await fetch(`/api/sales/${pendingUpi.sale_id}`, { cache: "no-store" });

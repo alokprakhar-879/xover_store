@@ -5,6 +5,7 @@ import { ShieldCheck, RefreshCw } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { formatDateTimeIN } from "@/lib/utils";
 
 interface AuditRow {
@@ -30,6 +31,8 @@ export default function AdminAuditLogsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useRealtimeTables(["audit_logs"], load);
 
   return (
     <div className="space-y-5">

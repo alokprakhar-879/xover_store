@@ -19,8 +19,24 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge, StockStatusBadge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { formatDateTimeIN, formatINR } from "@/lib/utils";
-import { useRealtimeTables } from "@/lib/use-realtime";
-import type { School } from "@/types/database";
+import { useRealtimeTables, emitDataChanged } from "@/lib/use-realtime";
+import { ALPHA_SIZES, FREE_SIZES, NUMERIC_SIZES, type School } from "@/types/database";
+
+interface AssignedProductRow {
+  id: string;
+  school_id: string;
+  product_id: string;
+  custom_name: string | null;
+  custom_color: string | null;
+  product: {
+    id: string;
+    name: string;
+    sku_prefix: string;
+    size_format: "NUMERIC" | "ALPHA" | "FREE" | "CUSTOM";
+    default_color: string | null;
+    cost_price?: number;
+  };
+}
 
 interface InventoryRow {
   id: string;
@@ -68,6 +84,7 @@ function sizeSortVal(sz: string): number {
 
 export default function AdminInventoryPage() {
   const [items, setItems] = useState<InventoryRow[]>([]);
+  const [assignedProducts, setAssignedProducts] = useState<AssignedProductRow[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
   const [selectedSchoolId, setSelectedSchoolId] = useState<string>("ALL");
   const [movements, setMovements] = useState<MovementRow[]>([]);
@@ -83,6 +100,7 @@ export default function AdminInventoryPage() {
   const [modalSchoolId, setModalSchoolId] = useState("");
   const [modalProductId, setModalProductId] = useState("");
   const [selectedVariantId, setSelectedVariantId] = useState("");
+  const [selectedSizeLabel, setSelectedSizeLabel] = useState("");
   const [qty, setQty] = useState("10");
   const [movementType, setMovementType] = useState<
     "PURCHASE_ENTRY" | "OPENING_STOCK" | "MANUAL_ADJUSTMENT" | "DAMAGE"
@@ -104,6 +122,7 @@ export default function AdminInventoryPage() {
       if (invRes.ok) {
         const data = await invRes.json();
         setItems(data.items ?? []);
+        setAssignedProducts(data.assigned_products ?? []);
         setMovements(data.movements ?? []);
       }
       if (schRes.ok) {
@@ -119,25 +138,44 @@ export default function AdminInventoryPage() {
     load();
   }, [load]);
 
-  // Real-time sync for newly created schools, assignments, variants, and stock updates
-  useRealtimeTables(["schools", "school_products", "school_product_variants", "stock"], load);
+  // Real-time sync for newly created schools, products, assignments, variants, stock & movements
+  useRealtimeTables(
+    ["schools", "products", "school_products", "school_product_variants", "stock", "stock_movements"],
+    load
+  );
 
-  // Cascading lists inside Add/Adjust Stock Modal
+  // Cascading lists inside Add/Adjust Stock Modal — INCLUDES freshly assigned products with 0 configured sizes!
   const modalSchoolProducts = useMemo(() => {
-    const map = new Map<string, { id: string; name: string }>();
+    const map = new Map<string, { id: string; name: string; size_format?: string }>();
+    for (const sp of assignedProducts) {
+      if (sp.school_id === modalSchoolId && sp.product?.id) {
+        map.set(sp.product.id, {
+          id: sp.product.id,
+          name: sp.custom_name || sp.product.name,
+          size_format: sp.product.size_format,
+        });
+      }
+    }
     for (const it of items) {
-      if (it.school?.id === modalSchoolId && it.product?.id) {
+      if (it.school?.id === modalSchoolId && it.product?.id && !map.has(it.product.id)) {
         map.set(it.product.id, { id: it.product.id, name: it.product.name });
       }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [items, modalSchoolId]);
+  }, [items, assignedProducts, modalSchoolId]);
 
   const modalSizes = useMemo(() => {
     return items
       .filter((it) => it.school?.id === modalSchoolId && it.product?.id === modalProductId)
       .sort((a, b) => sizeSortVal(a.size_label) - sizeSortVal(b.size_label));
   }, [items, modalSchoolId, modalProductId]);
+
+  const modalFallbackSizes = useMemo(() => {
+    const prodMeta = modalSchoolProducts.find((p) => p.id === modalProductId);
+    if (prodMeta?.size_format === "ALPHA") return [...ALPHA_SIZES];
+    if (prodMeta?.size_format === "FREE") return [...FREE_SIZES];
+    return [...NUMERIC_SIZES];
+  }, [modalSchoolProducts, modalProductId]);
 
   const selectedVariantObj = useMemo(
     () => items.find((it) => it.id === selectedVariantId) ?? null,
@@ -184,10 +222,13 @@ export default function AdminInventoryPage() {
 
   const handleModalSchoolChange = (newSchoolId: string) => {
     setModalSchoolId(newSchoolId);
-    const firstProd = items.find((it) => it.school?.id === newSchoolId)?.product?.id || "";
-    setModalProductId(firstProd);
-    const firstVar = items.find((it) => it.school?.id === newSchoolId && it.product?.id === firstProd)?.id || "";
-    setSelectedVariantId(firstVar);
+    const firstAssigned = assignedProducts.find((sp) => sp.school_id === newSchoolId)?.product?.id;
+    const firstVarProd = items.find((it) => it.school?.id === newSchoolId)?.product?.id;
+    const nextProd = firstAssigned || firstVarProd || "";
+    setModalProductId(nextProd);
+    const firstVar = items.find((it) => it.school?.id === newSchoolId && it.product?.id === nextProd);
+    setSelectedVariantId(firstVar?.id || "");
+    setSelectedSizeLabel(firstVar?.size_label || "28");
   };
 
   const handleModalProductChange = (newProductId: string) => {
@@ -196,11 +237,12 @@ export default function AdminInventoryPage() {
       .filter((it) => it.school?.id === modalSchoolId && it.product?.id === newProductId)
       .sort((a, b) => sizeSortVal(a.size_label) - sizeSortVal(b.size_label));
     setSelectedVariantId(sizes[0]?.id || "");
+    setSelectedSizeLabel(sizes[0]?.size_label || "28");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedVariantId) {
+    if (!selectedVariantId && (!modalSchoolId || !modalProductId || !selectedSizeLabel)) {
       toast.error("Select a specific School, Product, and Size first.");
       return;
     }
@@ -220,7 +262,10 @@ export default function AdminInventoryPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          school_product_variant_id: selectedVariantId,
+          school_product_variant_id: selectedVariantId || null,
+          school_id: modalSchoolId || null,
+          product_id: modalProductId || null,
+          size_label: selectedSizeLabel || null,
           quantity_change: stockModal?.mode === "ADD" ? Math.abs(change) : change,
           movement_type: movementType,
           purchase_cost: purchaseCost ? Number(purchaseCost) : null,
@@ -236,8 +281,9 @@ export default function AdminInventoryPage() {
         return;
       }
       toast.success(
-        `${selectedVariantObj?.school?.name || ""} ${selectedVariantObj?.product?.name || ""} Size ${selectedVariantObj?.size_label || ""}: ${data.result.previous_stock} → ${data.result.new_stock} pcs`
+        `Stock updated: ${data.result.previous_stock} → ${data.result.new_stock} pcs`
       );
+      emitDataChanged(["stock", "school_product_variants", "stock_movements"]);
       setStockModal(null);
       load();
     } finally {
@@ -308,7 +354,7 @@ export default function AdminInventoryPage() {
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Sync
           </Button>
-          <Button onClick={() => openAddStock()} disabled={items.length === 0}>
+          <Button onClick={() => openAddStock()} disabled={schools.length === 0}>
             <Plus className="h-4 w-4" />
             Add Stock Entry
           </Button>
@@ -649,22 +695,34 @@ export default function AdminInventoryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Select Size *</Label>
-              <Select
-                value={selectedVariantId}
-                onChange={(e) => setSelectedVariantId(e.target.value)}
-                disabled={modalSizes.length === 0}
-                required
-              >
-                {modalSizes.length === 0 ? (
-                  <option value="">No configured sizes</option>
-                ) : (
-                  modalSizes.map((sz) => (
+              {modalSizes.length > 0 ? (
+                <Select
+                  value={selectedVariantId}
+                  onChange={(e) => setSelectedVariantId(e.target.value)}
+                  required
+                >
+                  {modalSizes.map((sz) => (
                     <option key={sz.id} value={sz.id}>
                       Size {sz.size_label} ({sz.color}) — Current: {sz.quantity} pcs
                     </option>
-                  ))
-                )}
-              </Select>
+                  ))}
+                </Select>
+              ) : (
+                <Select
+                  value={selectedSizeLabel}
+                  onChange={(e) => {
+                    setSelectedVariantId("");
+                    setSelectedSizeLabel(e.target.value);
+                  }}
+                  required
+                >
+                  {modalFallbackSizes.map((sz) => (
+                    <option key={sz} value={sz}>
+                      Size {sz} (new — 0 pcs)
+                    </option>
+                  ))}
+                </Select>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -766,7 +824,7 @@ export default function AdminInventoryPage() {
 
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setStockModal(null)}>Cancel</Button>
-            <Button type="submit" disabled={submitting || !selectedVariantId}>
+            <Button type="submit" disabled={submitting || (!selectedVariantId && !selectedSizeLabel)}>
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Save Stock Update
             </Button>

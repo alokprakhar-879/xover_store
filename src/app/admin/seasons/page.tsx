@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import type { Season } from "@/types/database";
 
 export default function AdminSeasonsPage() {
@@ -24,6 +25,8 @@ export default function AdminSeasonsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeTables(["seasons"], load);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

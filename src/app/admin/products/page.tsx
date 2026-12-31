@@ -153,10 +153,13 @@ export default function AdminProductsPage() {
   }, [filterSchoolId, loadSchoolCatalogue]);
 
   // Live Realtime sync: newly assigned products, stock updates, and size price changes reflect instantly
-  useRealtimeTables(["schools", "school_products", "school_product_variants", "stock", "products"], () => {
-    load();
-    if (filterSchoolId !== "ALL") loadSchoolCatalogue(filterSchoolId);
-  });
+  useRealtimeTables(
+    ["schools", "school_products", "school_product_variants", "stock", "products", "categories", "seasons"],
+    () => {
+      load();
+      if (filterSchoolId !== "ALL") loadSchoolCatalogue(filterSchoolId);
+    }
+  );
 
   const loadSizePrices = useCallback(async (productId: string, preferredSchoolId?: string) => {
     setLoadingSizes(true);

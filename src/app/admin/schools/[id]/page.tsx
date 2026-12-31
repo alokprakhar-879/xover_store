@@ -30,7 +30,7 @@ import {
   type Season,
 } from "@/types/database";
 import { formatINR } from "@/lib/utils";
-import { useRealtimeTables } from "@/lib/use-realtime";
+import { useRealtimeTables, emitDataChanged } from "@/lib/use-realtime";
 
 interface AssignedItem {
   id: string;
@@ -143,7 +143,10 @@ export default function SchoolDetailsPage() {
     loadAll();
   }, [loadAll]);
 
-  useRealtimeTables(["school_products", "school_product_variants", "stock"], loadAll);
+  useRealtimeTables(
+    ["schools", "products", "categories", "seasons", "school_products", "school_product_variants", "stock"],
+    loadAll
+  );
 
   const assignedProductIds = useMemo(
     () => new Set(assigned.map((a) => a.product_id)),
@@ -198,6 +201,7 @@ export default function SchoolDetailsPage() {
       toast.success(
         `${data.assigned_count} product(s) assigned! Now configure sizes & selling prices for each.`
       );
+      emitDataChanged(["school_products", "school_product_variants", "stock"]);
       setCheckedIds(new Set());
       setShowAssignPanel(false);
       loadAll();
@@ -291,6 +295,7 @@ export default function SchoolDetailsPage() {
         return;
       }
       toast.success("Product configuration saved & active on Shopkeeper POS!");
+      emitDataChanged(["school_products", "school_product_variants", "stock"]);
       setConfigTarget(null);
       loadAll();
     } finally {

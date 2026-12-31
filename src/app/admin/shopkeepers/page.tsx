@@ -19,6 +19,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import type { Profile } from "@/types/database";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { formatDateTimeIN, formatINR } from "@/lib/utils";
 
 interface ShopkeeperWithStats extends Profile {
@@ -78,6 +79,8 @@ export default function AdminShopkeepersPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeTables(["profiles", "sales"], load);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

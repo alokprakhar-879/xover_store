@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
+import { useRealtimeTables } from "@/lib/use-realtime";
 import { formatDateTimeIN, formatINR } from "@/lib/utils";
 
 interface ReturnRow {
@@ -65,6 +66,8 @@ export default function AdminReturnsPage() {
       }
     });
   }, [load]);
+
+  useRealtimeTables(["returns", "return_items", "sales", "stock"], load);
 
   const onSelectSale = async (saleId: string) => {
     setForm((f) => ({ ...f, sale_id: saleId, sale_item_id: "", exchange_variant_id: "" }));
