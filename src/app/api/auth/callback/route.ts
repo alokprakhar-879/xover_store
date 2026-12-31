@@ -2,8 +2,19 @@ import { NextResponse } from "next/server";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAllowedAdminEmails, isSupabaseConfigured } from "@/lib/env";
 
+function getRequestOrigin(request: Request): string {
+  const { origin } = new URL(request.url);
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return origin;
+}
+
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = getRequestOrigin(request);
   const code = searchParams.get("code");
   const next = searchParams.get("next") || "/admin";
 
@@ -35,7 +46,6 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/login/admin?error=missing_service_key`);
   }
 
-  // Check if user already holds an active admin role
   const { data: existingRole } = await adminClient
     .from("user_roles")
     .select("role, is_active")
@@ -46,7 +56,6 @@ export async function GET(request: Request) {
 
   const isEmailAuthorized = allowedEmails.includes(email);
 
-  // STRICT: Never allow arbitrary Google accounts to become Admin
   if (!isEmailAuthorized && !existingRole) {
     await supabase.auth.signOut();
     return NextResponse.redirect(
@@ -54,7 +63,6 @@ export async function GET(request: Request) {
     );
   }
 
-  // Ensure profile + role exist for explicitly authorized Admin
   const fullName =
     (user.user_metadata?.full_name as string | undefined) ||
     (user.user_metadata?.name as string | undefined) ||
@@ -86,7 +94,6 @@ export async function GET(request: Request) {
     );
   }
 
-  // Audit login
   await adminClient.from("audit_logs").insert({
     actor_id: user.id,
     actor_name: fullName,

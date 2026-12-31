@@ -1,17 +1,25 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured, usernameToSyntheticEmail } from "@/lib/env";
+import {
+  getAllowedAdminEmails,
+  getSupabaseConfigIssues,
+  isSupabaseConfigured,
+  usernameToSyntheticEmail,
+} from "@/lib/env";
 
 const loginSchema = z.object({
-  username: z.string().trim().min(2, "Enter a valid Login ID").max(60),
+  username: z.string().trim().min(2, "Enter a valid Login ID").max(80),
   password: z.string().min(4, "Enter your password"),
 });
 
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
+    const issues = getSupabaseConfigIssues().filter((i) => !i.includes("service_role"));
     return NextResponse.json(
-      { error: "Supabase is not configured. Copy .env.example to .env.local and add your keys." },
+      {
+        error: `Supabase environment variables are missing or invalid (${issues.join(", ")}). Update them in Vercel Settings → Environment Variables and click Redeploy.`,
+      },
       { status: 503 }
     );
   }
@@ -26,14 +34,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const username = parsed.data.username.toLowerCase();
+    const rawId = parsed.data.username.toLowerCase();
+    const allowedAdmins = getAllowedAdminEmails();
+    if (rawId.includes("@") && (allowedAdmins.includes(rawId) || rawId.endsWith("@gmail.com"))) {
+      return NextResponse.json(
+        {
+          error:
+            "This looks like an email / Admin account. Admin signs in with Google on the Admin Portal (/login/admin). Shopkeepers use the Login ID created by Admin (e.g. counter1).",
+        },
+        { status: 400 }
+      );
+    }
+
+    const username = rawId;
     const adminClient = createSupabaseAdminClient();
     const supabase = await createSupabaseServerClient();
     if (!supabase) {
       return NextResponse.json({ error: "Auth service unavailable." }, { status: 503 });
     }
 
-    // Look up synthetic email via profile username if service role is available
     let authEmail = usernameToSyntheticEmail(username);
     if (adminClient) {
       const { data: profile } = await adminClient

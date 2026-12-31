@@ -120,8 +120,16 @@ export default function ShopkeeperLoginPage() {
               <span>{loading ? "Signing in..." : "Sign In to POS"}</span>
             </Button>
 
-            <div className="text-center pt-2 text-[11px] text-slate-500">
-              Need an account or password reset? Contact your Store Admin.
+            <div className="text-center pt-2 space-y-1.5">
+              <div className="text-[11px] text-slate-500">
+                Need an account or password reset? Contact your Store Admin.
+              </div>
+              <Link
+                href="/login/admin"
+                className="inline-block text-xs font-medium text-blue-700 hover:underline"
+              >
+                Are you the Store Admin? Sign in with Google →
+              </Link>
             </div>
           </form>
         </div>
