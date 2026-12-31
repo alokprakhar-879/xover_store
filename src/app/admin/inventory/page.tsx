@@ -1,7 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Plus, SlidersHorizontal, History, Search, Loader2, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Plus,
+  SlidersHorizontal,
+  History,
+  Search,
+  Loader2,
+  RefreshCw,
+  School as SchoolIcon,
+  ArrowRight,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,6 +20,7 @@ import { Badge, StockStatusBadge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { formatDateTimeIN, formatINR } from "@/lib/utils";
 import { useRealtimeTables } from "@/lib/use-realtime";
+import type { School } from "@/types/database";
 
 interface InventoryRow {
   id: string;
@@ -48,18 +59,29 @@ interface MovementRow {
   actor?: { full_name: string };
 }
 
+function sizeSortVal(sz: string): number {
+  if (/^\d+$/.test(sz)) return Number(sz);
+  const alphaOrder = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
+  const idx = alphaOrder.indexOf(sz.toUpperCase());
+  return idx >= 0 ? 100 + idx : 500;
+}
+
 export default function AdminInventoryPage() {
   const [items, setItems] = useState<InventoryRow[]>([]);
+  const [schools, setSchools] = useState<School[]>([]);
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string>("ALL");
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [tab, setTab] = useState<"stock" | "movements">("stock");
   const [filter, setFilter] = useState<"all" | "low" | "out">("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // Add / Adjust Stock modal with cascading School -> Product -> Size selectors
   const [stockModal, setStockModal] = useState<{
     mode: "ADD" | "ADJUST";
-    variant?: InventoryRow;
   } | null>(null);
+  const [modalSchoolId, setModalSchoolId] = useState("");
+  const [modalProductId, setModalProductId] = useState("");
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [qty, setQty] = useState("10");
   const [movementType, setMovementType] = useState<
@@ -75,11 +97,18 @@ export default function AdminInventoryPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/inventory?movements=true&filter=${filter}`, { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
+      const [invRes, schRes] = await Promise.all([
+        fetch(`/api/inventory?movements=true&filter=${filter}`, { cache: "no-store" }),
+        fetch("/api/schools", { cache: "no-store" }),
+      ]);
+      if (invRes.ok) {
+        const data = await invRes.json();
         setItems(data.items ?? []);
         setMovements(data.movements ?? []);
+      }
+      if (schRes.ok) {
+        const schData = await schRes.json();
+        setSchools(schData.schools ?? []);
       }
     } finally {
       setLoading(false);
@@ -90,11 +119,48 @@ export default function AdminInventoryPage() {
     load();
   }, [load]);
 
-  useRealtimeTables(["stock", "school_product_variants"], load);
+  // Real-time sync for newly created schools, assignments, variants, and stock updates
+  useRealtimeTables(["schools", "school_products", "school_product_variants", "stock"], load);
+
+  // Cascading lists inside Add/Adjust Stock Modal
+  const modalSchoolProducts = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    for (const it of items) {
+      if (it.school?.id === modalSchoolId && it.product?.id) {
+        map.set(it.product.id, { id: it.product.id, name: it.product.name });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [items, modalSchoolId]);
+
+  const modalSizes = useMemo(() => {
+    return items
+      .filter((it) => it.school?.id === modalSchoolId && it.product?.id === modalProductId)
+      .sort((a, b) => sizeSortVal(a.size_label) - sizeSortVal(b.size_label));
+  }, [items, modalSchoolId, modalProductId]);
+
+  const selectedVariantObj = useMemo(
+    () => items.find((it) => it.id === selectedVariantId) ?? null,
+    [items, selectedVariantId]
+  );
 
   const openAddStock = (v?: InventoryRow) => {
-    setStockModal({ mode: "ADD", variant: v });
-    setSelectedVariantId(v?.id || items[0]?.id || "");
+    const initialSchoolId =
+      v?.school?.id ||
+      (selectedSchoolId !== "ALL" ? selectedSchoolId : items[0]?.school?.id || schools[0]?.id || "");
+    const firstProd =
+      v?.product?.id ||
+      items.find((it) => it.school?.id === initialSchoolId)?.product?.id ||
+      "";
+    const firstVar =
+      v?.id ||
+      items.find((it) => it.school?.id === initialSchoolId && it.product?.id === firstProd)?.id ||
+      "";
+
+    setStockModal({ mode: "ADD" });
+    setModalSchoolId(initialSchoolId);
+    setModalProductId(firstProd);
+    setSelectedVariantId(firstVar);
     setQty("10");
     setMovementType("PURCHASE_ENTRY");
     setPurchaseCost(v?.cost_price ? String(v.cost_price) : "");
@@ -104,7 +170,9 @@ export default function AdminInventoryPage() {
   };
 
   const openAdjustStock = (v: InventoryRow) => {
-    setStockModal({ mode: "ADJUST", variant: v });
+    setStockModal({ mode: "ADJUST" });
+    setModalSchoolId(v.school?.id || "");
+    setModalProductId(v.product?.id || "");
     setSelectedVariantId(v.id);
     setQty("-1");
     setMovementType("MANUAL_ADJUSTMENT");
@@ -114,9 +182,28 @@ export default function AdminInventoryPage() {
     setNotes("");
   };
 
+  const handleModalSchoolChange = (newSchoolId: string) => {
+    setModalSchoolId(newSchoolId);
+    const firstProd = items.find((it) => it.school?.id === newSchoolId)?.product?.id || "";
+    setModalProductId(firstProd);
+    const firstVar = items.find((it) => it.school?.id === newSchoolId && it.product?.id === firstProd)?.id || "";
+    setSelectedVariantId(firstVar);
+  };
+
+  const handleModalProductChange = (newProductId: string) => {
+    setModalProductId(newProductId);
+    const sizes = items
+      .filter((it) => it.school?.id === modalSchoolId && it.product?.id === newProductId)
+      .sort((a, b) => sizeSortVal(a.size_label) - sizeSortVal(b.size_label));
+    setSelectedVariantId(sizes[0]?.id || "");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedVariantId) return;
+    if (!selectedVariantId) {
+      toast.error("Select a specific School, Product, and Size first.");
+      return;
+    }
     const change = Number(qty);
     if (!change || Number.isNaN(change)) {
       toast.error("Enter a valid non-zero quantity.");
@@ -149,7 +236,7 @@ export default function AdminInventoryPage() {
         return;
       }
       toast.success(
-        `Stock updated: ${data.result.previous_stock} → ${data.result.new_stock} pcs`
+        `${selectedVariantObj?.school?.name || ""} ${selectedVariantObj?.product?.name || ""} Size ${selectedVariantObj?.size_label || ""}: ${data.result.previous_stock} → ${data.result.new_stock} pcs`
       );
       setStockModal(null);
       load();
@@ -158,12 +245,49 @@ export default function AdminInventoryPage() {
     }
   };
 
+  // School summary stats (includes schools with 0 assigned products or 0 stock!)
+  const schoolStats = useMemo(() => {
+    const map = new Map<string, { productIds: Set<string>; variantCount: number; totalUnits: number }>();
+    for (const it of items) {
+      const sid = it.school?.id;
+      if (!sid) continue;
+      const entry = map.get(sid) ?? { productIds: new Set<string>(), variantCount: 0, totalUnits: 0 };
+      if (it.product?.id) entry.productIds.add(it.product.id);
+      entry.variantCount += 1;
+      entry.totalUnits += Number(it.quantity ?? 0);
+      map.set(sid, entry);
+    }
+    return map;
+  }, [items]);
+
+  const matchingSchools = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return schools;
+    return schools.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.code.toLowerCase().includes(q) ||
+        items.some(
+          (it) =>
+            it.school?.id === s.id &&
+            ((it.product?.name ?? "").toLowerCase().includes(q) ||
+              it.sku.toLowerCase().includes(q) ||
+              it.size_label.toLowerCase().includes(q))
+        )
+    );
+  }, [schools, items, search]);
+
+  const selectedSchoolObj = schools.find((s) => s.id === selectedSchoolId) ?? null;
+
   const filtered = items.filter((it) => {
-    const q = search.toLowerCase();
+    if (selectedSchoolId !== "ALL" && it.school?.id !== selectedSchoolId) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
     return (
       it.sku.toLowerCase().includes(q) ||
       (it.product?.name ?? "").toLowerCase().includes(q) ||
       (it.school?.name ?? "").toLowerCase().includes(q) ||
+      (it.school?.code ?? "").toLowerCase().includes(q) ||
       it.size_label.toLowerCase().includes(q)
     );
   });
@@ -172,11 +296,11 @@ export default function AdminInventoryPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#0f2042]">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0f2042]">
             Central Godown Inventory
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Single source of truth shared across Admin and all Shopkeeper POS counters. Zero negative stock enforced.
+            Every school &amp; zero-stock variant stays visible here. Live synced with Manage Schools, Manage Products &amp; POS.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -208,16 +332,28 @@ export default function AdminInventoryPage() {
         </div>
 
         {tab === "stock" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 placeholder="Search school, product, size, SKU..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 h-9 bg-white w-64"
+                className="pl-9 h-9 bg-white w-full sm:w-64"
               />
             </div>
+            <Select
+              value={selectedSchoolId}
+              onChange={(e) => setSelectedSchoolId(e.target.value)}
+              className="h-9 w-full sm:w-52 bg-white"
+            >
+              <option value="ALL">All Schools ({schools.length})</option>
+              {schools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.code})
+                </option>
+              ))}
+            </Select>
             {(["all", "low", "out"] as const).map((f) => (
               <Button
                 key={f}
@@ -231,6 +367,84 @@ export default function AdminInventoryPage() {
           </div>
         )}
       </div>
+
+      {/* Live Schools Directory — shows EVERY school including 0-stock newly added schools */}
+      {tab === "stock" && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+              <SchoolIcon className="h-3.5 w-3.5 text-blue-700" />
+              Schools ({matchingSchools.length}) — tap a school to view &amp; restock its products
+            </span>
+            {selectedSchoolId !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setSelectedSchoolId("ALL")}
+                className="text-blue-700 font-semibold hover:underline cursor-pointer"
+              >
+                Show All Schools
+              </button>
+            )}
+          </div>
+          {matchingSchools.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-xs text-slate-500">
+              No schools match &ldquo;{search}&rdquo;.{" "}
+              <Link href="/admin/schools" className="text-blue-700 font-semibold underline">
+                Manage Schools
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              {matchingSchools.map((s) => {
+                const stat = schoolStats.get(s.id) ?? {
+                  productIds: new Set<string>(),
+                  variantCount: 0,
+                  totalUnits: 0,
+                };
+                const isSelected = selectedSchoolId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => setSelectedSchoolId(isSelected ? "ALL" : s.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") setSelectedSchoolId(isSelected ? "ALL" : s.id);
+                    }}
+                    className={`rounded-xl border p-3 transition-all cursor-pointer ${
+                      isSelected
+                        ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600/20"
+                        : "border-slate-200 bg-white hover:border-blue-300"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] font-bold text-blue-700">{s.code}</div>
+                        <div className="font-bold text-sm text-slate-900 truncate">{s.name}</div>
+                      </div>
+                      <Badge variant={stat.totalUnits > 0 ? "success" : "warning"}>
+                        {stat.totalUnits} pcs
+                      </Badge>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                      <span>
+                        {stat.productIds.size} product(s) • {stat.variantCount} sizes
+                      </span>
+                      <Link
+                        href={`/admin/schools/${s.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-0.5 font-semibold text-blue-700 hover:underline"
+                      >
+                        Manage <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {tab === "stock" ? (
         <Card>
@@ -253,8 +467,22 @@ export default function AdminInventoryPage() {
                 <tbody className="divide-y divide-slate-100">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
-                        No variants found. Assign products &amp; sizes to a school first.
+                      <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                        {selectedSchoolObj ? (
+                          <div className="space-y-2">
+                            <p>
+                              <strong>{selectedSchoolObj.name}</strong> has no assigned products or stock matching this filter yet.
+                            </p>
+                            <Link href={`/admin/schools/${selectedSchoolObj.id}`}>
+                              <Button size="sm" variant="primary">
+                                Assign Products &amp; Sizes for {selectedSchoolObj.name}
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Button>
+                            </Link>
+                          </div>
+                        ) : (
+                          "No variants found. Tap a school above or assign products & sizes first."
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -373,54 +601,72 @@ export default function AdminInventoryPage() {
         </Card>
       )}
 
-      {/* Add / Adjust Stock Modal */}
+      {/* Add / Adjust Stock Modal — Cascading School → Product → Specific Size */}
       <Modal
         open={Boolean(stockModal)}
         onClose={() => setStockModal(null)}
         title={stockModal?.mode === "ADD" ? "Add Godown Stock" : "Authorized Stock Adjustment"}
-        description={
-          stockModal?.mode === "ADD"
-            ? "Record opening stock or new supplier purchase entry."
-            : "Every manual adjustment or damage entry requires a reason and is permanently audited."
-        }
+        description="Select a School, Product, and specific Size to update only that variant's inventory."
       >
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <Label>School / Product / Size Variant *</Label>
-            <Select
-              value={selectedVariantId}
-              onChange={(e) => setSelectedVariantId(e.target.value)}
-              disabled={Boolean(stockModal?.variant)}
-              required
-            >
-              {items.map((it) => (
-                <option key={it.id} value={it.id}>
-                  {it.school?.name} — {it.product?.name} (Size {it.size_label}, {it.color}) [Qty: {it.quantity}]
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label>Movement Type</Label>
+              <Label>School Name *</Label>
               <Select
-                value={movementType}
-                onChange={(e) => setMovementType(e.target.value as typeof movementType)}
+                value={modalSchoolId}
+                onChange={(e) => handleModalSchoolChange(e.target.value)}
+                required
               >
-                {stockModal?.mode === "ADD" ? (
-                  <>
-                    <option value="PURCHASE_ENTRY">New Purchase Entry</option>
-                    <option value="OPENING_STOCK">Opening Stock</option>
-                  </>
+                <option value="">Select school...</option>
+                {schools.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Product Name *</Label>
+              <Select
+                value={modalProductId}
+                onChange={(e) => handleModalProductChange(e.target.value)}
+                disabled={!modalSchoolId || modalSchoolProducts.length === 0}
+                required
+              >
+                {modalSchoolProducts.length === 0 ? (
+                  <option value="">No assigned products yet</option>
                 ) : (
-                  <>
-                    <option value="MANUAL_ADJUSTMENT">Manual Adjustment</option>
-                    <option value="DAMAGE">Damage / Unsellable</option>
-                  </>
+                  modalSchoolProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))
                 )}
               </Select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label>Select Size *</Label>
+              <Select
+                value={selectedVariantId}
+                onChange={(e) => setSelectedVariantId(e.target.value)}
+                disabled={modalSizes.length === 0}
+                required
+              >
+                {modalSizes.length === 0 ? (
+                  <option value="">No configured sizes</option>
+                ) : (
+                  modalSizes.map((sz) => (
+                    <option key={sz.id} value={sz.id}>
+                      Size {sz.size_label} ({sz.color}) — Current: {sz.quantity} pcs
+                    </option>
+                  ))
+                )}
+              </Select>
+            </div>
+
             <div className="space-y-1">
               <Label>
                 {stockModal?.mode === "ADD" ? "Quantity to Add *" : "Quantity Change (+/-) *"}
@@ -432,6 +678,39 @@ export default function AdminInventoryPage() {
                 required
               />
             </div>
+          </div>
+
+          {selectedVariantObj && (
+            <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="text-blue-900">
+                <strong>{selectedVariantObj.school?.name}</strong> →{" "}
+                <strong>{selectedVariantObj.product?.name}</strong> →{" "}
+                <strong className="font-mono">Size {selectedVariantObj.size_label}</strong>
+              </span>
+              <span className="font-bold text-[#0f2042] tabular-nums">
+                Current: {selectedVariantObj.quantity} pcs • {formatINR(selectedVariantObj.selling_price)}
+              </span>
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <Label>Movement Type</Label>
+            <Select
+              value={movementType}
+              onChange={(e) => setMovementType(e.target.value as typeof movementType)}
+            >
+              {stockModal?.mode === "ADD" ? (
+                <>
+                  <option value="PURCHASE_ENTRY">New Purchase Entry</option>
+                  <option value="OPENING_STOCK">Opening Stock</option>
+                </>
+              ) : (
+                <>
+                  <option value="MANUAL_ADJUSTMENT">Manual Adjustment</option>
+                  <option value="DAMAGE">Damage / Unsellable</option>
+                </>
+              )}
+            </Select>
           </div>
 
           {stockModal?.mode === "ADD" && (
@@ -487,7 +766,7 @@ export default function AdminInventoryPage() {
 
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setStockModal(null)}>Cancel</Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || !selectedVariantId}>
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Save Stock Update
             </Button>

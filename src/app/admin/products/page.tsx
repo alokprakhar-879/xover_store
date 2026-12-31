@@ -14,9 +14,45 @@ import {
   NUMERIC_SIZES,
   type Category,
   type Product,
+  type School,
   type Season,
 } from "@/types/database";
 import { formatINR } from "@/lib/utils";
+import { useRealtimeTables } from "@/lib/use-realtime";
+
+interface SchoolCatalogueProduct {
+  id: string;
+  school_id: string;
+  product_id: string;
+  custom_name: string | null;
+  custom_color: string | null;
+  is_active: boolean;
+  pricing_status: "PENDING" | "ACTIVE" | "OUT_OF_STOCK" | "INACTIVE";
+  total_available: number;
+  product: {
+    id: string;
+    name: string;
+    sku_prefix: string;
+    size_format: "NUMERIC" | "ALPHA" | "FREE" | "CUSTOM";
+    default_color: string | null;
+    cost_price?: number;
+    min_stock_level?: number;
+    tax_rate?: number;
+    category?: { id: string; name: string } | null;
+  };
+  season?: { id: string; name: string } | null;
+  variants: Array<{
+    id: string;
+    sku: string;
+    size_label: string;
+    color: string;
+    selling_price: number;
+    cost_price?: number;
+    quantity: number;
+    available_quantity: number;
+    is_active: boolean;
+  }>;
+}
 
 interface SchoolVariantRow {
   id: string;
@@ -47,6 +83,10 @@ interface SchoolAssignmentRow {
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [schools, setSchools] = useState<School[]>([]);
+  const [filterSchoolId, setFilterSchoolId] = useState<string>("ALL");
+  const [schoolCatalogue, setSchoolCatalogue] = useState<SchoolCatalogueProduct[]>([]);
+  const [loadingCatalogue, setLoadingCatalogue] = useState(false);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState("");
@@ -78,19 +118,45 @@ export default function AdminProductsPage() {
   const [savingSizePrice, setSavingSizePrice] = useState(false);
 
   const load = useCallback(async () => {
-    const [pRes, sRes, cRes] = await Promise.all([
-      fetch("/api/products"),
-      fetch("/api/seasons"),
-      fetch("/api/categories"),
+    const [pRes, sRes, cRes, schRes] = await Promise.all([
+      fetch("/api/products", { cache: "no-store" }),
+      fetch("/api/seasons", { cache: "no-store" }),
+      fetch("/api/categories", { cache: "no-store" }),
+      fetch("/api/schools", { cache: "no-store" }),
     ]);
     if (pRes.ok) setProducts((await pRes.json()).products ?? []);
     if (sRes.ok) setSeasons((await sRes.json()).seasons ?? []);
     if (cRes.ok) setCategories((await cRes.json()).categories ?? []);
+    if (schRes.ok) setSchools((await schRes.json()).schools ?? []);
+  }, []);
+
+  const loadSchoolCatalogue = useCallback(async (schoolId: string) => {
+    if (!schoolId || schoolId === "ALL") {
+      setSchoolCatalogue([]);
+      return;
+    }
+    setLoadingCatalogue(true);
+    try {
+      const res = await fetch(`/api/school-catalogue?school_id=${schoolId}`, { cache: "no-store" });
+      if (res.ok) setSchoolCatalogue((await res.json()).items ?? []);
+    } finally {
+      setLoadingCatalogue(false);
+    }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    loadSchoolCatalogue(filterSchoolId);
+  }, [filterSchoolId, loadSchoolCatalogue]);
+
+  // Live Realtime sync: newly assigned products, stock updates, and size price changes reflect instantly
+  useRealtimeTables(["schools", "school_products", "school_product_variants", "stock", "products"], () => {
+    load();
+    if (filterSchoolId !== "ALL") loadSchoolCatalogue(filterSchoolId);
+  });
 
   const loadSizePrices = useCallback(async (productId: string, preferredSchoolId?: string) => {
     setLoadingSizes(true);
@@ -181,7 +247,7 @@ export default function AdminProductsPage() {
     setOpen(true);
   };
 
-  const openEdit = (p: Product) => {
+  const openEdit = (p: Product, preferredSchoolId?: string, preferredSize?: string) => {
     setEditing(p);
     setForm({
       name: p.name,
@@ -195,9 +261,9 @@ export default function AdminProductsPage() {
       tax_rate: String(p.tax_rate ?? 0),
       description: p.description || "",
     });
-    setSelectedSize("");
+    setSelectedSize(preferredSize || "");
     setOpen(true);
-    loadSizePrices(p.id);
+    loadSizePrices(p.id, preferredSchoolId);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -283,6 +349,7 @@ export default function AdminProductsPage() {
         `Size ${selectedSize} price updated to ${formatINR(sellNum)} (other sizes unchanged).`
       );
       await loadSizePrices(editing.id, selectedSchoolScope);
+      if (filterSchoolId !== "ALL") loadSchoolCatalogue(filterSchoolId);
     } finally {
       setSavingSizePrice(false);
     }
@@ -328,16 +395,156 @@ export default function AdminProductsPage() {
         </Button>
       </div>
 
-      <div className="relative max-w-sm">
-        <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <Input
-          placeholder="Search products by name or SKU..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="pl-9 bg-white"
-        />
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input
+            placeholder="Search products by name or SKU..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9 bg-white"
+          />
+        </div>
+        <Select
+          value={filterSchoolId}
+          onChange={(e) => setFilterSchoolId(e.target.value)}
+          className="w-full sm:w-64 bg-white"
+        >
+          <option value="ALL">All Master Products ({products.length})</option>
+          {schools.map((s) => (
+            <option key={s.id} value={s.id}>
+              School: {s.name} ({s.code})
+            </option>
+          ))}
+        </Select>
       </div>
 
+      {/* SCHOOL-WISE ASSIGNED PRODUCTS VIEW (Shows ALL assigned products & sizes even when stock = 0!) */}
+      {filterSchoolId !== "ALL" ? (
+        <div className="space-y-3">
+          {loadingCatalogue ? (
+            <Card>
+              <CardContent className="p-8 text-center text-xs text-slate-400">
+                Loading assigned school products &amp; size-wise stock...
+              </CardContent>
+            </Card>
+          ) : (
+            (() => {
+              const activeSchool = schools.find((s) => s.id === filterSchoolId);
+              const matched = schoolCatalogue.filter((item) => {
+                const q = search.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  (item.custom_name || item.product.name).toLowerCase().includes(q) ||
+                  item.product.sku_prefix.toLowerCase().includes(q) ||
+                  (item.product.category?.name ?? "").toLowerCase().includes(q)
+                );
+              });
+
+              if (matched.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-10 text-center text-xs text-slate-500 space-y-2">
+                      <p>
+                        No products assigned to <strong>{activeSchool?.name}</strong> match this search yet.
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Go to Manage Schools → {activeSchool?.name} to assign products from the Master Catalogue.
+                      </p>
+                    </CardContent>
+                  </Card>
+                );
+              }
+
+              return matched.map((item) => {
+                const masterProd = products.find((p) => p.id === item.product_id);
+                const totalStock = item.variants.reduce((sum, v) => sum + Number(v.quantity ?? 0), 0);
+                return (
+                  <Card key={item.id}>
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-bold text-base text-[#0f2042]">
+                              {item.custom_name || item.product.name}
+                            </h3>
+                            <Badge variant="navy">{activeSchool?.name}</Badge>
+                            {item.product.category && <Badge variant="blue">{item.product.category.name}</Badge>}
+                            {totalStock === 0 && <Badge variant="danger">0 STOCK</Badge>}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {item.season?.name || "General"} • Total Stock:{" "}
+                            <strong className="text-slate-900 tabular-nums">{totalStock} pcs</strong>
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (masterProd) openEdit(masterProd, filterSchoolId, item.variants[0]?.size_label);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit Price
+                        </Button>
+                      </div>
+
+                      {item.variants.length === 0 ? (
+                        <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                          Assigned with 0 configured sizes yet — click <strong>Edit Price</strong> to configure individual sizes.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto rounded-lg border border-slate-200">
+                          <table className="w-full text-xs">
+                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                              <tr>
+                                <th className="text-left px-3 py-2 font-semibold">Size</th>
+                                <th className="text-right px-3 py-2 font-semibold">Stock</th>
+                                <th className="text-right px-3 py-2 font-semibold">Selling Price</th>
+                                <th className="text-right px-3 py-2 font-semibold">Edit</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {item.variants.map((v) => (
+                                <tr key={v.id} className="hover:bg-slate-50/70">
+                                  <td className="px-3 py-2 font-mono font-bold text-[#0f2042]">
+                                    Size {v.size_label}
+                                  </td>
+                                  <td
+                                    className={`px-3 py-2 text-right font-bold tabular-nums ${
+                                      v.quantity <= 0 ? "text-red-600" : "text-emerald-700"
+                                    }`}
+                                  >
+                                    {v.quantity} pcs
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                                    {formatINR(v.selling_price)}
+                                  </td>
+                                  <td className="px-3 py-2 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (masterProd) openEdit(masterProd, filterSchoolId, v.size_label);
+                                      }}
+                                      className="text-blue-700 font-semibold hover:underline cursor-pointer"
+                                    >
+                                      Edit Price
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              });
+            })()
+          )}
+        </div>
+      ) : (
       <Card>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -390,6 +597,7 @@ export default function AdminProductsPage() {
           </div>
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={open}
