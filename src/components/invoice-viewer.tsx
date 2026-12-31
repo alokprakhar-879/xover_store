@@ -71,10 +71,17 @@ export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
 
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b-2 border-[#0f2042]">
-            <div>
-              <h2 className="text-xl font-bold text-[#0f2042] tracking-tight">
-                {invoice.business.business_name}
-              </h2>
+            <div className="flex items-start gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.png"
+                alt="XOVER UNIFORM STORE"
+                className="h-14 w-auto object-contain shrink-0"
+              />
+              <div>
+                <h2 className="text-xl font-bold text-[#0f2042] tracking-tight">
+                  {invoice.business.business_name}
+                </h2>
               {invoice.business.business_address && (
                 <p className="text-xs text-slate-600 mt-1 max-w-sm">
                   {invoice.business.business_address}
@@ -89,6 +96,7 @@ export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
                   GSTIN: {invoice.business.gstin}
                 </div>
               )}
+              </div>
             </div>
 
             <div className="sm:text-right">

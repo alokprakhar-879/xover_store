@@ -55,15 +55,18 @@ export function HomeLogin({ configured }: { configured: boolean }) {
       {/* Slim Top Brand Header */}
       <header className="bg-white border-b border-slate-200 px-6 h-16 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-[#0f2042] text-white flex items-center justify-center font-bold text-sm tracking-tight shadow-xs">
-            XO
-          </div>
-          <div className="leading-tight">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo.png"
+            alt="XOVER UNIFORM STORE"
+            className="h-11 w-auto object-contain"
+          />
+          <div className="hidden sm:block leading-tight border-l border-slate-200 pl-3">
             <div className="font-bold text-sm tracking-wide text-[#0f2042]">
               XOVER UNIFORM STORE
             </div>
             <div className="text-[11px] text-slate-500">
-              Central Godown Inventory &amp; POS System
+              Smart Uniforms. Better Tomorrow.
             </div>
           </div>
         </div>
@@ -93,9 +96,14 @@ export function HomeLogin({ configured }: { configured: boolean }) {
             {/* SECTION A — PRIMARY: SHOPKEEPER LOGIN */}
             <section className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div className="bg-[#0f2042] px-6 sm:px-8 py-6 text-white">
-                <div className="flex items-center gap-3.5">
-                  <div className="h-12 w-12 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-base tracking-tight shadow-sm shrink-0">
-                    XO
+                <div className="flex items-center gap-4">
+                  <div className="bg-white rounded-xl px-2.5 py-1.5 shadow-sm shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/logo.png"
+                      alt="XOVER UNIFORM STORE"
+                      className="h-11 w-auto object-contain"
+                    />
                   </div>
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-widest text-blue-200">

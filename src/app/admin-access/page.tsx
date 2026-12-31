@@ -107,11 +107,17 @@ function AdminAccessContent() {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="bg-[#0f2042] px-6 py-6 text-white">
             <div className="flex items-center gap-3 mb-3">
-              <div className="h-10 w-10 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
-                <ShieldCheck className="h-5 w-5" />
+              <div className="bg-white rounded-xl px-2 py-1.5 shrink-0 shadow-xs">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logo.png"
+                  alt="XOVER UNIFORM STORE"
+                  className="h-9 w-auto object-contain"
+                />
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-widest text-blue-200 font-semibold">
+                <div className="text-[10px] uppercase tracking-widest text-blue-200 font-semibold flex items-center gap-1">
+                  <ShieldCheck className="h-3 w-3" />
                   Step 1 of 2 — Google OAuth
                 </div>
                 <h1 className="text-base font-bold tracking-tight">

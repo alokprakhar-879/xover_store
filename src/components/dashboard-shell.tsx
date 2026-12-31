@@ -135,14 +135,19 @@ export function DashboardShell({
         )}
       >
         {/* Brand Header */}
-        <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
-          <Link href={role === "admin" ? "/admin/dashboard" : "/shopkeeper/dashboard"} className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-sm tracking-tight shadow-sm">
-              XO
+        <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
+          <Link href={role === "admin" ? "/admin/dashboard" : "/shopkeeper/dashboard"} className="flex items-center gap-2.5 min-w-0">
+            <div className="bg-white rounded-lg px-1.5 py-1 shadow-xs shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo.png"
+                alt="XOVER"
+                className="h-7 w-auto object-contain"
+              />
             </div>
-            <div className="leading-tight">
-              <div className="font-bold text-sm tracking-wide">XOVER</div>
-              <div className="text-[10px] text-blue-200/80 uppercase tracking-widest">
+            <div className="leading-tight min-w-0">
+              <div className="font-bold text-sm tracking-wide truncate">XOVER</div>
+              <div className="text-[10px] text-blue-200/80 uppercase tracking-widest truncate">
                 {role === "admin" ? tr("adminPortal") : tr("shopkeeperPortal")}
               </div>
             </div>

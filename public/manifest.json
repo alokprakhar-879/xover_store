@@ -4,7 +4,7 @@
   "description": "School uniform godown inventory, POS billing, UPI payments & reporting system.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6fa",
+  "background_color": "#ffffff",
   "theme_color": "#0f2042",
   "orientation": "any",
   "icons": [
