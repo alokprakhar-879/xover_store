@@ -14,7 +14,7 @@ interface InvoiceViewerProps {
 }
 
 export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
-  const [format, setFormat] = useState<"a4" | "thermal">("a4");
+  const [format, setFormat] = useState<"a4" | "thermal">("thermal");
 
   const handlePrint = () => {
     window.print();
@@ -27,26 +27,26 @@ export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
         <div className="flex items-center gap-1.5">
           <Button
             size="sm"
+            variant={format === "thermal" ? "default" : "outline"}
+            onClick={() => setFormat("thermal")}
+          >
+            <Receipt className="h-3.5 w-3.5" />
+            Short Invoice
+          </Button>
+          <Button
+            size="sm"
             variant={format === "a4" ? "default" : "outline"}
             onClick={() => setFormat("a4")}
           >
             <FileText className="h-3.5 w-3.5" />
             A4 Invoice
           </Button>
-          <Button
-            size="sm"
-            variant={format === "thermal" ? "default" : "outline"}
-            onClick={() => setFormat("thermal")}
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            80mm Thermal
-          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" onClick={() => generateInvoicePdf(invoice, format)}>
             <Download className="h-3.5 w-3.5" />
-            Download {format === "thermal" ? "80mm" : "A4"} PDF
+            Download {format === "thermal" ? "Short" : "A4"} PDF
           </Button>
           <Button size="sm" variant="default" onClick={handlePrint}>
             <Printer className="h-3.5 w-3.5" />
@@ -227,9 +227,15 @@ export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
           </div>
         </div>
       ) : (
-        /* 80mm Thermal Receipt Preview */
+        /* Short Invoice (80mm Thermal Receipt Preview) */
         <div className="print-thermal w-[300px] mx-auto bg-white border border-slate-300 rounded-lg p-4 font-mono text-[11px] text-slate-900 shadow-xs">
           <div className="text-center border-b border-dashed border-slate-400 pb-2 mb-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.png"
+              alt="XOVER UNIFORM STORE"
+              className="h-10 w-auto mx-auto mb-1 object-contain"
+            />
             <div className="font-bold text-sm">{invoice.business.business_name}</div>
             {invoice.business.business_address && (
               <div className="text-[10px] text-slate-600">{invoice.business.business_address}</div>
