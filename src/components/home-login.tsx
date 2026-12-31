@@ -241,8 +241,12 @@ export function HomeLogin({ configured }: { configured: boolean }) {
         </div>
       </main>
 
-      <footer className="py-4 text-center text-xs text-slate-500 border-t border-slate-200 bg-white">
-        XOVER UNIFORM STORE • Internal Business Management &amp; POS System • INR (₹) • IST
+      <footer className="py-4 text-center text-xs text-slate-500 border-t border-slate-200 bg-white flex flex-wrap items-center justify-center gap-3 px-4">
+        <span>XOVER UNIFORM STORE • INR (₹) • IST</span>
+        <span>•</span>
+        <Link href="/download" className="font-semibold text-blue-700 hover:underline">
+          Install App (Android / iPhone / PC)
+        </Link>
       </footer>
       <InstallAppPrompt />
     </div>

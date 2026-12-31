@@ -49,6 +49,20 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              window.__xoverInstallPrompt = null;
+              window.addEventListener('beforeinstallprompt', function (e) {
+                e.preventDefault();
+                window.__xoverInstallPrompt = e;
+                window.dispatchEvent(new CustomEvent('xover:install-ready'));
+              });
+            `,
+          }}
+        />
+      </head>
       <body className="font-sans bg-[#f4f6fa] text-slate-900 min-h-screen antialiased">
         <LanguageProvider>
           {children}
