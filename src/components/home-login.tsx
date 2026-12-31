@@ -195,7 +195,17 @@ export function HomeLogin({ configured }: { configured: boolean }) {
                   <h2 className="text-lg font-bold text-[#0f2042] mt-1">Administrator Access</h2>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-slate-100">
+                {/* Centered Brand Logo in card body */}
+                <div className="my-5 flex items-center justify-center rounded-xl bg-slate-50/70 border border-slate-100 p-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/logo.png"
+                    alt="XOVER UNIFORM STORE"
+                    className="w-full max-w-[200px] h-auto object-contain"
+                  />
+                </div>
+
+                <div className="pt-4 border-t border-slate-100">
                   <Link href="/admin-access" className="block">
                     <Button variant="default" className="w-full h-11 font-semibold">
                       <Lock className="h-4 w-4" />
