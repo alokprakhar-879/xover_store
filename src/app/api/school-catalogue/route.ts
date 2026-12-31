@@ -112,12 +112,28 @@ export async function GET(request: Request) {
       const prod = sp.product as unknown as { category_id?: string; is_active?: boolean } | null;
       if (user.role === "shopkeeper" && prod && !prod.is_active) return false;
       if (categoryId && prod?.category_id !== categoryId) return false;
+      // CRITICAL RULE: Unconfigured / pending assigned products must NOT appear in Shopkeeper POS
+      const assignedVariants = variantsBySp.get(sp.id) ?? [];
+      if (user.role === "shopkeeper" && assignedVariants.length === 0) return false;
       return true;
     })
-    .map((sp) => ({
-      ...sp,
-      variants: variantsBySp.get(sp.id) ?? [],
-    }));
+    .map((sp) => {
+      const vars = variantsBySp.get(sp.id) ?? [];
+      const totalAvailable = vars.reduce((s, v) => s + Number(v.available_quantity ?? 0), 0);
+      const pricingStatus = !sp.is_active
+        ? "INACTIVE"
+        : vars.length === 0
+        ? "PENDING"
+        : totalAvailable <= 0
+        ? "OUT_OF_STOCK"
+        : "ACTIVE";
+      return {
+        ...sp,
+        variants: vars,
+        pricing_status: pricingStatus,
+        total_available: totalAvailable,
+      };
+    });
 
   return NextResponse.json({ items });
 }

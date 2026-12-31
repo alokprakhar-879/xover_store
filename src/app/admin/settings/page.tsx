@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Save, Loader2, ShieldAlert } from "lucide-react";
+import { Save, Loader2, ShieldAlert, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: BusinessSettings = {
   merchant_upi_id: "",
   upi_payee_name: "XOVER UNIFORM STORE",
   merchant_qr_image_url: null,
+  qr_mode: "STATIC",
   bank_payment_info: "",
   payment_notes: "",
   verification_mode: "MANUAL",
@@ -35,6 +36,36 @@ const DEFAULT_SETTINGS: BusinessSettings = {
 export default function AdminSettingsPage() {
   const [form, setForm] = useState<BusinessSettings>(DEFAULT_SETTINGS);
   const [saving, setSaving] = useState(false);
+  const [uploadingQr, setUploadingQr] = useState(false);
+
+  const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingQr(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/settings/qr-upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "QR upload failed.");
+        return;
+      }
+      setForm((prev) => ({ ...prev, merchant_qr_image_url: data.url }));
+      toast.success("Merchant QR image uploaded (original untouched file stored).");
+    } finally {
+      setUploadingQr(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleQrRemove = async () => {
+    const res = await fetch("/api/settings/qr-upload", { method: "DELETE" });
+    if (res.ok) {
+      setForm((prev) => ({ ...prev, merchant_qr_image_url: null }));
+      toast.success("Uploaded QR image removed.");
+    }
+  };
 
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" }).then(async (r) => {
@@ -64,6 +95,7 @@ export default function AdminSettingsPage() {
           invoice_footer_text: form.invoice_footer_text,
           merchant_upi_id: form.merchant_upi_id,
           upi_payee_name: form.upi_payee_name,
+          qr_mode: form.qr_mode || "STATIC",
           bank_payment_info: form.bank_payment_info || null,
           payment_notes: form.payment_notes || null,
           verification_mode: form.verification_mode,
@@ -221,7 +253,17 @@ export default function AdminSettingsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <Label>QR Display Mode</Label>
+              <Select
+                value={form.qr_mode || "STATIC"}
+                onChange={(e) => setForm({ ...form, qr_mode: e.target.value as "STATIC" | "DYNAMIC" })}
+              >
+                <option value="STATIC">Static Merchant QR (uploaded image)</option>
+                <option value="DYNAMIC">Dynamic UPI URI QR (exact bill amount)</option>
+              </Select>
+            </div>
             <div className="space-y-1">
               <Label>Payment Verification Mode</Label>
               <Select
@@ -242,6 +284,46 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setForm({ ...form, upi_reservation_minutes: Number(e.target.value) })}
               />
             </div>
+          </div>
+
+          {/* Merchant QR Image Upload */}
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Label>Merchant QR Code Image (Original Untouched File)</Label>
+                <p className="text-[11px] text-slate-500">
+                  Upload your bank-issued PNG, JPG, or WebP QR image. Stored untouched in Supabase Storage.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer">
+                  {uploadingQr ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  {form.merchant_qr_image_url ? "Replace QR" : "Upload QR Image"}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleQrUpload}
+                    className="hidden"
+                    disabled={uploadingQr}
+                  />
+                </label>
+                {form.merchant_qr_image_url && (
+                  <Button type="button" size="sm" variant="ghost" onClick={handleQrRemove}>
+                    <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            {form.merchant_qr_image_url && (
+              <div className="inline-block rounded-xl border border-slate-200 bg-white p-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={form.merchant_qr_image_url}
+                  alt="Uploaded Merchant UPI QR"
+                  className="w-40 h-40 object-contain"
+                />
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

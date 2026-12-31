@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Plus, Search, Pencil, Layers, Power, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -36,6 +38,7 @@ interface CatalogueItem {
 }
 
 export default function AdminSchoolsPage() {
+  const router = useRouter();
   const [schools, setSchools] = useState<School[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
@@ -127,8 +130,12 @@ export default function AdminSchoolsPage() {
         toast.error(data.error || "Failed to save school");
         return;
       }
-      toast.success(editing ? "School updated" : "School created");
+      toast.success(editing ? "School updated" : "School created! Now assign its uniform products.");
       setSchoolModal(false);
+      if (!editing && data.school?.id) {
+        router.push(`/admin/schools/${data.school.id}`);
+        return;
+      }
       loadAll();
     } finally {
       setSaving(false);
@@ -287,10 +294,12 @@ export default function AdminSchoolsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Button size="sm" variant="primary" onClick={() => openCatalogue(s)}>
-                            <Layers className="h-3.5 w-3.5" />
-                            Catalogue &amp; Sizes
-                          </Button>
+                          <Link href={`/admin/schools/${s.id}`}>
+                            <Button size="sm" variant="primary">
+                              <Layers className="h-3.5 w-3.5" />
+                              Manage Catalogue
+                            </Button>
+                          </Link>
                           <Button size="sm" variant="outline" onClick={() => openEditSchool(s)}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>

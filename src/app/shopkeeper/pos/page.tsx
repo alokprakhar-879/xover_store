@@ -130,9 +130,18 @@ export default function ShopkeeperPosPage() {
     }
   }, [selectedSchool, loadCatalogue]);
 
-  useRealtimeTables(["stock", "school_product_variants"], () => {
-    if (selectedSchool) loadCatalogue(selectedSchool.id);
-  });
+  useRealtimeTables(
+    ["schools", "school_products", "school_product_variants", "stock", "business_settings"],
+    () => {
+      fetch("/api/schools?active=true", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => setSchools(d.schools ?? []));
+      fetch("/api/settings", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => setSettings(d.settings ?? null));
+      if (selectedSchool) loadCatalogue(selectedSchool.id);
+    }
+  );
 
   // Available seasons & categories strictly assigned to the selected school
   const schoolSeasons = useMemo(() => {
@@ -848,6 +857,8 @@ export default function ShopkeeperPosPage() {
                   payeeName={settings?.upi_payee_name || "XOVER UNIFORM STORE"}
                   amount={grandTotal}
                   txnRef={`DRAFT-${idempotencyKey.slice(0, 8).toUpperCase()}`}
+                  merchantQrImageUrl={settings?.merchant_qr_image_url}
+                  qrMode={settings?.qr_mode}
                   verificationMode={settings?.verification_mode}
                 />
                 <Button
@@ -875,6 +886,8 @@ export default function ShopkeeperPosPage() {
               payeeName={pendingUpi.upi_payee_name}
               amount={pendingUpi.grand_total}
               txnRef={pendingUpi.sale_number}
+              merchantQrImageUrl={settings?.merchant_qr_image_url}
+              qrMode={settings?.qr_mode}
               verificationMode={settings?.verification_mode}
             />
 

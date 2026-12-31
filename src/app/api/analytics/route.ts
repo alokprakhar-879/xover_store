@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       payment_method, payment_status, sale_status, created_at,
       school:schools(name),
       shopkeeper:profiles!sales_shopkeeper_id_fkey(full_name),
-      items:sale_items(product_name, quantity, line_total, school_product_variant_id),
+      items:sale_items(product_name, size_label, quantity, line_total, school_product_variant_id),
       invoices(invoice_number)
     `
     )
@@ -64,7 +64,7 @@ export async function GET(request: Request) {
     created_at: string;
     school?: { name?: string } | null;
     shopkeeper?: { full_name?: string } | null;
-    items?: Array<{ product_name: string; quantity: number; line_total: number }>;
+    items?: Array<{ product_name: string; size_label?: string; quantity: number; line_total: number }>;
     invoices?: Array<{ invoice_number: string }>;
   };
 
@@ -140,6 +140,8 @@ export async function GET(request: Request) {
   const monthlyMap = new Map<string, number>();
   const schoolMap = new Map<string, number>();
   const productMap = new Map<string, { name: string; qty: number; revenue: number }>();
+  const sizeMap = new Map<string, { size: string; qty: number; revenue: number }>();
+  const schoolProductMap = new Map<string, { school: string; product: string; qty: number; revenue: number }>();
   const shopkeeperMap = new Map<
     string,
     { name: string; bills: number; units: number; total: number; cash: number; upi: number; pending: number }
@@ -191,6 +193,18 @@ export async function GET(request: Request) {
       pm.qty += Number(it.quantity || 0);
       pm.revenue += Number(it.line_total || 0);
       productMap.set(it.product_name, pm);
+
+      const szKey = it.size_label || "N/A";
+      const sm = sizeMap.get(szKey) ?? { size: szKey, qty: 0, revenue: 0 };
+      sm.qty += Number(it.quantity || 0);
+      sm.revenue += Number(it.line_total || 0);
+      sizeMap.set(szKey, sm);
+
+      const spKey = `${schName}::${it.product_name}`;
+      const spm = schoolProductMap.get(spKey) ?? { school: schName, product: it.product_name, qty: 0, revenue: 0 };
+      spm.qty += Number(it.quantity || 0);
+      spm.revenue += Number(it.line_total || 0);
+      schoolProductMap.set(spKey, spm);
     }
     shopkeeperMap.set(skName, sk);
   }
@@ -220,6 +234,8 @@ export async function GET(request: Request) {
         .sort((a, b) => b.revenue - a.revenue)
         .slice(0, 8),
       productSales: Array.from(productMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 10),
+      sizeSales: Array.from(sizeMap.values()).sort((a, b) => b.qty - a.qty).slice(0, 16),
+      schoolProductSales: Array.from(schoolProductMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 15),
       shopkeeperSales: Array.from(shopkeeperMap.values()).sort((a, b) => b.total - a.total),
       paymentDistribution: [
         { name: "Cash", value: cashTotal },

@@ -27,6 +27,7 @@ const settingsSchema = z.object({
   merchant_upi_id: z.string().trim().optional(),
   upi_payee_name: z.string().trim().optional(),
   merchant_qr_image_url: z.string().trim().optional().nullable(),
+  qr_mode: z.enum(["STATIC", "DYNAMIC"]).optional(),
   bank_payment_info: z.string().trim().optional().nullable(),
   payment_notes: z.string().trim().optional().nullable(),
   verification_mode: z.enum(["MANUAL", "BANK_API"]).optional(),

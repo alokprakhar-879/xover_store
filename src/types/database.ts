@@ -137,6 +137,7 @@ export interface BusinessSettings {
   merchant_upi_id: string;
   upi_payee_name: string;
   merchant_qr_image_url: string | null;
+  qr_mode?: "STATIC" | "DYNAMIC";
   bank_payment_info: string | null;
   payment_notes: string | null;
   verification_mode: VerificationMode;

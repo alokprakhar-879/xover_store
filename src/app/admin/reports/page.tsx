@@ -21,6 +21,8 @@ interface ReportPayload {
   charts: {
     schoolSales: Array<{ school: string; revenue: number }>;
     productSales: Array<{ name: string; qty: number; revenue: number }>;
+    sizeSales?: Array<{ size: string; qty: number; revenue: number }>;
+    schoolProductSales?: Array<{ school: string; product: string; qty: number; revenue: number }>;
     shopkeeperSales: Array<{
       name: string;
       bills: number;
@@ -213,6 +215,71 @@ export default function AdminReportsPage() {
                       <td className="px-4 py-2.5"><div className="font-medium">{i.product}</div><div className="text-[10px] text-slate-500">{i.school}</div></td>
                       <td className="px-2 py-2.5 text-center font-mono">{i.size}</td>
                       <td className="px-4 py-2.5 text-right font-bold tabular-nums text-red-700">{i.qty} / {i.min}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      </div>
+      {/* Size-wise Sales & School-wise Product Performance */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Size-wise Sales</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="text-left px-4 py-2.5 font-semibold">Size</th>
+                  <th className="text-right px-3 py-2.5 font-semibold">Units Sold</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(data?.charts.sizeSales?.length ?? 0) === 0 ? (
+                  <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400">No size sales yet.</td></tr>
+                ) : (
+                  data?.charts.sizeSales?.map((sz) => (
+                    <tr key={sz.size}>
+                      <td className="px-4 py-2.5 font-mono font-bold text-[#0f2042]">Size {sz.size}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{sz.qty}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatINR(sz.revenue)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>School-wise Product Performance</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="text-left px-4 py-2.5 font-semibold">School / Product</th>
+                  <th className="text-right px-3 py-2.5 font-semibold">Units</th>
+                  <th className="text-right px-4 py-2.5 font-semibold">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(data?.charts.schoolProductSales?.length ?? 0) === 0 ? (
+                  <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400">No sales yet.</td></tr>
+                ) : (
+                  data?.charts.schoolProductSales?.map((row) => (
+                    <tr key={`${row.school}-${row.product}`}>
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium">{row.product}</div>
+                        <div className="text-[10px] text-slate-500">{row.school}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{row.qty}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatINR(row.revenue)}</td>
                     </tr>
                   ))
                 )}
