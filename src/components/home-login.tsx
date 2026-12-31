@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { InstallAppPrompt } from "@/components/install-app-prompt";
 
 export function HomeLogin({ configured }: { configured: boolean }) {
   const router = useRouter();
@@ -243,6 +244,7 @@ export function HomeLogin({ configured }: { configured: boolean }) {
       <footer className="py-4 text-center text-xs text-slate-500 border-t border-slate-200 bg-white">
         XOVER UNIFORM STORE • Internal Business Management &amp; POS System • INR (₹) • IST
       </footer>
+      <InstallAppPrompt />
     </div>
   );
 }
