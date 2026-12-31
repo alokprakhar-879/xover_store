@@ -89,13 +89,11 @@ export async function GET(request: Request) {
   if (!otpResult.ok) {
     // Do NOT grant dashboard access if real email OTP failed to send!
     return NextResponse.redirect(
-      `${origin}/admin-access/verify-otp?otp_error=${encodeURIComponent(
-        otpResult.error || "Failed to send verification code."
-      )}`
+      `${origin}/admin-access?error=otp_send_failed`
     );
   }
 
-  const res = NextResponse.redirect(`${origin}/admin-access/verify-otp`);
+  const res = NextResponse.redirect(`${origin}/admin-access`);
   res.cookies.delete(ADMIN_EXPECTED_EMAIL_COOKIE);
   return res;
 }
