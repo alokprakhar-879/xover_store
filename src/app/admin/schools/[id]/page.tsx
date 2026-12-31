@@ -88,6 +88,32 @@ export default function SchoolDetailsPage() {
   const [sizeFormat, setSizeFormat] = useState<"NUMERIC" | "ALPHA" | "FREE">("NUMERIC");
   const [sizeMap, setSizeMap] = useState<Record<string, { enabled: boolean; price: string }>>({});
   const [savingConfig, setSavingConfig] = useState(false);
+  const [seedingAll, setSeedingAll] = useState(false);
+
+  const handleSeedAllCategories = async () => {
+    if (
+      !confirm(
+        `Assign ALL categories & active Master Products to "${school?.name}" with every size (20–44 / XS–XXL / Free Size) and set stock to 10 pcs per size?`
+      )
+    ) {
+      return;
+    }
+    setSeedingAll(true);
+    try {
+      const res = await fetch(`/api/schools/${id}/seed-all-categories`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to populate categories & stock.");
+        return;
+      }
+      toast.success(
+        `Done! ${data.assigned_products} products (${data.total_variants} size variants) configured with 10 pcs each.`
+      );
+      loadAll();
+    } finally {
+      setSeedingAll(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     if (!id) return;
@@ -353,7 +379,16 @@ export default function SchoolDetailsPage() {
           {school.address && <p className="text-xs text-slate-500 mt-1">{school.address}</p>}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="success"
+            size="sm"
+            onClick={handleSeedAllCategories}
+            disabled={seedingAll}
+          >
+            {seedingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            All Categories + 10 pcs/size
+          </Button>
           <Link href="/admin/inventory">
             <Button variant="outline" size="sm">
               <Warehouse className="h-3.5 w-3.5" />
