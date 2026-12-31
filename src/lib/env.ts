@@ -78,10 +78,19 @@ export function getAllowedAdminEmails(): string[] {
 }
 
 export function getShopkeeperEmailDomain(): string {
-  return (process.env.SHOPKEEPER_EMAIL_DOMAIN || "shopkeeper.xover.internal").trim().toLowerCase();
+  return (process.env.SHOPKEEPER_EMAIL_DOMAIN || "internal.xover.local").trim().toLowerCase();
 }
 
-export function usernameToSyntheticEmail(username: string): string {
-  const clean = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-  return `${clean}@${getShopkeeperEmailDomain()}`;
+export function getOtpConfig() {
+  return {
+    provider: (process.env.ADMIN_OTP_EMAIL_PROVIDER || "").trim().toLowerCase(),
+    fromEmail: (process.env.ADMIN_OTP_FROM_EMAIL || "").trim(),
+    apiKey: (process.env.ADMIN_OTP_EMAIL_API_KEY || "").trim(),
+    hashSecret: (process.env.ADMIN_OTP_HASH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim(),
+  };
+}
+
+export function isOtpEmailConfigured(): boolean {
+  const cfg = getOtpConfig();
+  return Boolean(cfg.provider && cfg.fromEmail && cfg.apiKey);
 }

@@ -59,7 +59,7 @@ export default function ShopkeeperDashboardPage() {
               Check Stock
             </Button>
           </Link>
-          <Link href="/shopkeeper/pos">
+          <Link href="/shopkeeper/new-sale">
             <Button variant="primary" size="lg">
               <ShoppingCart className="h-4 w-4" />
               Start New Sale

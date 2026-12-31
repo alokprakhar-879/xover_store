@@ -40,11 +40,24 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  if ((pathname.startsWith("/admin") || pathname.startsWith("/shopkeeper")) && !user) {
-    const loginPath = pathname.startsWith("/admin") ? "/login/admin" : "/login/shopkeeper";
+  // Protect Admin Dashboard routes strictly (redirect to /admin-access)
+  if ((pathname === "/admin" || pathname.startsWith("/admin/")) && !user) {
     const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = loginPath;
-    redirectUrl.searchParams.set("next", pathname);
+    redirectUrl.pathname = "/admin-access";
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  // Protect OTP verification screen (must have Google OAuth session)
+  if (pathname === "/admin-access/verify-otp" && !user) {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/admin-access";
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  // Protect Shopkeeper routes strictly (redirect to / Shopkeeper login)
+  if ((pathname === "/shopkeeper" || pathname.startsWith("/shopkeeper/")) && !user) {
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = "/";
     return NextResponse.redirect(redirectUrl);
   }
 
@@ -52,5 +65,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/shopkeeper/:path*", "/login/:path*"],
+  matcher: ["/admin/:path*", "/admin-access/verify-otp", "/shopkeeper/:path*", "/login/:path*"],
 };

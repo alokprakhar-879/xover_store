@@ -59,7 +59,7 @@ interface NavItem {
 }
 
 const ADMIN_NAV: NavItem[] = [
-  { labelKey: "dashboard", href: "/admin", icon: LayoutDashboard },
+  { labelKey: "dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
   { labelKey: "schools", href: "/admin/schools", icon: School },
   { labelKey: "seasons", href: "/admin/seasons", icon: CalendarRange },
   { labelKey: "categories", href: "/admin/categories", icon: Tags },
@@ -75,8 +75,8 @@ const ADMIN_NAV: NavItem[] = [
 ];
 
 const SHOPKEEPER_NAV: NavItem[] = [
-  { labelKey: "dashboard", href: "/shopkeeper", icon: LayoutDashboard },
-  { labelKey: "newSale", href: "/shopkeeper/pos", icon: ShoppingCart },
+  { labelKey: "dashboard", href: "/shopkeeper/dashboard", icon: LayoutDashboard },
+  { labelKey: "newSale", href: "/shopkeeper/new-sale", icon: ShoppingCart },
   { labelKey: "availableStock", href: "/shopkeeper/stock", icon: PackageSearch },
   { labelKey: "salesHistory", href: "/shopkeeper/sales", icon: History },
   { labelKey: "paymentHistory", href: "/shopkeeper/payments", icon: CreditCard },
@@ -106,12 +106,14 @@ export function DashboardShell({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push(role === "admin" ? "/login/admin" : "/login/shopkeeper");
+    router.push(role === "admin" ? "/admin-access" : "/");
     router.refresh();
   };
 
   const isActive = (href: string) => {
-    if (href === "/admin" || href === "/shopkeeper") return pathname === href;
+    if (href === "/admin/dashboard") return pathname === "/admin" || pathname === "/admin/dashboard";
+    if (href === "/shopkeeper/dashboard") return pathname === "/shopkeeper" || pathname === "/shopkeeper/dashboard";
+    if (href === "/shopkeeper/new-sale") return pathname === "/shopkeeper/new-sale" || pathname === "/shopkeeper/pos";
     return pathname.startsWith(href);
   };
 
@@ -134,7 +136,7 @@ export function DashboardShell({
       >
         {/* Brand Header */}
         <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
-          <Link href={role === "admin" ? "/admin" : "/shopkeeper"} className="flex items-center gap-3">
+          <Link href={role === "admin" ? "/admin/dashboard" : "/shopkeeper/dashboard"} className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-sm tracking-tight shadow-sm">
               XO
             </div>
@@ -221,7 +223,7 @@ export function DashboardShell({
           <div className="flex items-center gap-2.5">
             {role === "shopkeeper" && (
               <Link
-                href="/shopkeeper/pos"
+                href="/shopkeeper/new-sale"
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 text-xs font-semibold transition-colors"
               >
                 <ShoppingCart className="h-3.5 w-3.5" />

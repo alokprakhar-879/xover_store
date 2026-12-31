@@ -13,10 +13,10 @@ export default async function ShopkeeperLayout({ children }: { children: React.R
 
   const user = await getSessionUser();
   if (!user) {
-    redirect("/login/shopkeeper");
+    redirect("/");
   }
   if (user.role !== "shopkeeper" && user.role !== "admin") {
-    redirect("/login/shopkeeper");
+    redirect("/");
   }
 
   return (

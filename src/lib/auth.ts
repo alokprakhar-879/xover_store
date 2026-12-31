@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAllowedAdminEmails } from "@/lib/env";
+import {
+  hasValidAdminVerifiedSession,
+  isEmailInAdminAllowlist,
+} from "@/lib/admin-otp";
 import type { AppRole, Profile } from "@/types/database";
 
 export interface AuthenticatedUser {
@@ -10,8 +14,57 @@ export interface AuthenticatedUser {
   profile: Profile;
 }
 
+export interface PendingAdminGoogleSession {
+  id: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string | null;
+}
+
+/**
+ * Returns the authenticated Google OAuth user ONLY IF their email is verified
+ * and present as active in admin_allowlist (or bootstrap ADMIN_ALLOWED_EMAILS).
+ * Does NOT grant Admin dashboard access — OTP verification is still required.
+ */
+export async function getPendingAdminGoogleSession(): Promise<PendingAdminGoogleSession | null> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return null;
+
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user || !user.email) return null;
+
+  // Verify user authenticated via Google OAuth & email is verified
+  const provider = user.app_metadata?.provider;
+  const identities = user.identities ?? [];
+  const hasGoogle = provider === "google" || identities.some((i) => i.provider === "google");
+  if (!hasGoogle) return null;
+
+  const emailVerified = Boolean(user.email_confirmed_at || user.user_metadata?.email_verified);
+  if (!emailVerified) return null;
+
+  const email = user.email.toLowerCase();
+  const allowed = await isEmailInAdminAllowlist(email, getAllowedAdminEmails());
+  if (!allowed) return null;
+
+  return {
+    id: user.id,
+    email,
+    fullName:
+      (user.user_metadata?.full_name as string | undefined) ||
+      (user.user_metadata?.name as string | undefined) ||
+      email.split("@")[0],
+    avatarUrl: (user.user_metadata?.avatar_url as string | undefined) || null,
+  };
+}
+
 /**
  * Strictly verifies the authenticated session AND server-side role from Postgres.
+ * - For ADMIN: requires Google OAuth + active admin_allowlist + active profile +
+ *   active 'admin' role + valid OTP-verified HttpOnly session token.
+ * - For SHOPKEEPER: requires active profile + active 'shopkeeper' role.
  * Never trusts client-supplied role values.
  */
 export async function getSessionUser(): Promise<AuthenticatedUser | null> {
@@ -43,13 +96,14 @@ export async function getSessionUser(): Promise<AuthenticatedUser | null> {
 
   if (!roleRow) return null;
 
-  // Extra safeguard for Admin: check ADMIN_ALLOWED_EMAILS if configured
   if (roleRow.role === "admin") {
-    const allowed = getAllowedAdminEmails();
     const userEmail = (user.email ?? "").toLowerCase();
-    if (allowed.length > 0 && !allowed.includes(userEmail)) {
-      return null;
-    }
+    const allowlisted = await isEmailInAdminAllowlist(userEmail, getAllowedAdminEmails());
+    if (!allowlisted) return null;
+
+    // MANDATORY: Google OAuth alone NEVER grants Admin access without Email OTP verification
+    const otpVerified = await hasValidAdminVerifiedSession(user.id);
+    if (!otpVerified) return null;
   }
 
   return {

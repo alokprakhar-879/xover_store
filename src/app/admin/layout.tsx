@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
+import { getPendingAdminGoogleSession, getSessionUser } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { SetupRequiredBanner } from "@/components/setup-required-banner";
@@ -13,10 +13,16 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const user = await getSessionUser();
   if (!user) {
-    redirect("/login/admin");
+    // If Google OAuth succeeded for an allowlisted Admin but Email OTP is not yet verified, send straight to OTP step!
+    const pendingAdmin = await getPendingAdminGoogleSession();
+    if (pendingAdmin) {
+      redirect("/admin-access/verify-otp");
+    }
+    redirect("/admin-access");
   }
+
   if (user.role !== "admin") {
-    redirect("/shopkeeper");
+    redirect("/shopkeeper/dashboard");
   }
 
   return (
