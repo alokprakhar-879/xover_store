@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
+import { fetchProfilesMap } from "@/lib/profiles-map";
 
 export async function GET(request: Request) {
   const { user, response } = await requireAuth(["admin", "shopkeeper"]);
@@ -16,9 +17,7 @@ export async function GET(request: Request) {
     .select(
       `
       *,
-      sale:sales(id, sale_number, shopkeeper_id, grand_total, balance_due, customer_name, student_name, school:schools(name), invoices(invoice_number)),
-      recorder:profiles!payments_recorded_by_fkey(full_name),
-      verifier:profiles!payments_verified_by_fkey(full_name)
+      sale:sales(id, sale_number, shopkeeper_id, grand_total, balance_due, customer_name, student_name, school:schools(name), invoices(invoice_number))
     `
     )
     .order("created_at", { ascending: false })
@@ -28,9 +27,14 @@ export async function GET(request: Request) {
   if (status) query = query.eq("status", status);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("Payments GET error:", error.message);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 
   type PayRow = {
+    recorded_by?: string | null;
+    verified_by?: string | null;
     sale?: { shopkeeper_id?: string } | null;
     [key: string]: unknown;
   };
@@ -39,7 +43,18 @@ export async function GET(request: Request) {
     rows = rows.filter((p) => p.sale?.shopkeeper_id === user.id);
   }
 
-  return NextResponse.json({ payments: rows });
+  const profilesMap = await fetchProfilesMap(
+    db,
+    rows.flatMap((p) => [p.recorded_by, p.verified_by])
+  );
+
+  const payments = rows.map((p) => ({
+    ...p,
+    recorder: p.recorded_by ? profilesMap.get(p.recorded_by) ?? null : null,
+    verifier: p.verified_by ? profilesMap.get(p.verified_by) ?? null : null,
+  }));
+
+  return NextResponse.json({ payments });
 }
 
 const actionSchema = z.discriminatedUnion("kind", [

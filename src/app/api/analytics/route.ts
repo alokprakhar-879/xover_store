@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
 import { getMonthISTStart, getTodayISTRange } from "@/lib/utils";
+import { fetchProfilesMap } from "@/lib/profiles-map";
 
 export async function GET(request: Request) {
   const { user, response } = await requireAuth(["admin", "shopkeeper"]);
@@ -14,7 +15,9 @@ export async function GET(request: Request) {
   await db.rpc("rpc_release_expired_reservations");
 
   const { startIso: todayStart, endIso: todayEnd } = getTodayISTRange();
-  const monthStart = getMonthISTStart();
+  const todayStartMs = new Date(todayStart).getTime();
+  const todayEndMs = new Date(todayEnd).getTime();
+  const monthStartMs = new Date(getMonthISTStart()).getTime();
 
   let salesQuery = db
     .from("sales")
@@ -23,7 +26,6 @@ export async function GET(request: Request) {
       id, sale_number, school_id, shopkeeper_id, grand_total, amount_paid, balance_due,
       payment_method, payment_status, sale_status, created_at,
       school:schools(name),
-      shopkeeper:profiles!sales_shopkeeper_id_fkey(full_name),
       items:sale_items(product_name, size_label, quantity, line_total, school_product_variant_id),
       invoices(invoice_number)
     `
@@ -35,7 +37,7 @@ export async function GET(request: Request) {
   if (to) salesQuery = salesQuery.lte("created_at", `${to}T23:59:59.999+05:30`);
 
   const [
-    { data: sales },
+    { data: sales, error: salesErr },
     { count: schoolCount },
     { count: productCount },
     { data: variantStock },
@@ -52,9 +54,15 @@ export async function GET(request: Request) {
       : Promise.resolve({ data: [] }),
   ]);
 
+  if (salesErr) {
+    console.error("Analytics sales query error:", salesErr.message);
+    return NextResponse.json({ error: salesErr.message }, { status: 500 });
+  }
+
   type SaleRec = {
     id: string;
     sale_number: string;
+    shopkeeper_id: string;
     grand_total: number;
     amount_paid: number;
     balance_due: number;
@@ -68,12 +76,22 @@ export async function GET(request: Request) {
     invoices?: Array<{ invoice_number: string }>;
   };
 
-  const allSales = ((sales ?? []) as unknown as SaleRec[]).filter(
-    (s) => s.sale_status !== "CANCELLED"
-  );
+  const rawSales = (sales ?? []) as unknown as SaleRec[];
+  const profilesMap = await fetchProfilesMap(db, rawSales.map((s) => s.shopkeeper_id));
 
-  const todaySales = allSales.filter((s) => s.created_at >= todayStart && s.created_at <= todayEnd);
-  const monthSales = allSales.filter((s) => s.created_at >= monthStart);
+  const allSales = rawSales
+    .filter((s) => s.sale_status !== "CANCELLED")
+    .map((s) => ({
+      ...s,
+      shopkeeper: profilesMap.get(s.shopkeeper_id) ?? { full_name: "Staff" },
+    }));
+
+  // Compare numeric epoch timestamps so UTC (+00:00) vs IST (+05:30) ALWAYS matches accurately!
+  const todaySales = allSales.filter((s) => {
+    const ms = new Date(s.created_at).getTime();
+    return ms >= todayStartMs && ms <= todayEndMs;
+  });
+  const monthSales = allSales.filter((s) => new Date(s.created_at).getTime() >= monthStartMs);
 
   const todayRevenue = todaySales
     .filter((s) => s.sale_status === "COMPLETED" || s.sale_status === "PARTIALLY_RETURNED")
@@ -135,7 +153,7 @@ export async function GET(request: Request) {
     }
   }
 
-  // Aggregations for charts
+  // Aggregations for charts & reports
   const dailyMap = new Map<string, number>();
   const monthlyMap = new Map<string, number>();
   const schoolMap = new Map<string, number>();

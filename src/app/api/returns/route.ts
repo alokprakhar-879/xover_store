@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
+import { fetchProfilesMap } from "@/lib/profiles-map";
 
 export async function GET() {
   const { user, response } = await requireAuth(["admin", "shopkeeper"]);
@@ -13,8 +14,6 @@ export async function GET() {
       `
       *,
       sale:sales(id, sale_number, school:schools(name), invoices(invoice_number)),
-      requester:profiles!returns_requested_by_fkey(full_name),
-      approver:profiles!returns_approved_by_fkey(full_name),
       items:return_items(
         id, returned_quantity, returned_unit_price, condition, exchange_quantity, exchange_unit_price,
         returned_variant:school_product_variants!return_items_returned_variant_id_fkey(sku, size_label, color, product:products(name)),
@@ -30,8 +29,21 @@ export async function GET() {
   }
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ returns: data ?? [] });
+  if (error) {
+    console.error("Returns GET error:", error.message);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  const rows = (data ?? []) as Array<{ requested_by?: string | null; approved_by?: string | null; [key: string]: unknown }>;
+  const profilesMap = await fetchProfilesMap(
+    db,
+    rows.flatMap((r) => [r.requested_by, r.approved_by])
+  );
+  const returns = rows.map((r) => ({
+    ...r,
+    requester: r.requested_by ? profilesMap.get(r.requested_by) ?? null : null,
+    approver: r.approved_by ? profilesMap.get(r.approved_by) ?? null : null,
+  }));
+  return NextResponse.json({ returns });
 }
 
 const createReturnSchema = z.object({

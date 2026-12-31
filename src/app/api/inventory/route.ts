@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
+import { fetchProfilesMap } from "@/lib/profiles-map";
 
 const stockEntrySchema = z.object({
   school_product_variant_id: z.string().uuid(),
@@ -87,19 +88,24 @@ export async function GET(request: Request) {
 
   let movements: unknown[] = [];
   if (includeMovements) {
-    const { data: movs } = await db
+    const { data: movs, error: movErr } = await db
       .from("stock_movements")
       .select(
         `
         id, movement_type, quantity_change, previous_stock, new_stock, purchase_cost,
-        purchase_date, reason, notes, created_at,
-        variant:school_product_variants(sku, size_label, color, school:schools(name), product:products(name)),
-        actor:profiles!stock_movements_performed_by_fkey(full_name)
+        purchase_date, reason, notes, performed_by, created_at,
+        variant:school_product_variants(sku, size_label, color, school:schools(name), product:products(name))
       `
       )
       .order("created_at", { ascending: false })
       .limit(100);
-    movements = movs ?? [];
+    if (movErr) console.error("Stock movements GET error:", movErr.message);
+    const movRows = (movs ?? []) as Array<{ performed_by?: string | null; [key: string]: unknown }>;
+    const profilesMap = await fetchProfilesMap(db, movRows.map((m) => m.performed_by));
+    movements = movRows.map((m) => ({
+      ...m,
+      actor: m.performed_by ? profilesMap.get(m.performed_by) ?? { full_name: "System" } : { full_name: "System" },
+    }));
   }
 
   return NextResponse.json({ items, movements });

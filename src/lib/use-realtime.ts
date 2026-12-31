@@ -29,7 +29,18 @@ export function useRealtimeTables(tables: string[], onChange: () => void) {
     }
 
     channel.subscribe();
+
+    // Also refresh whenever user returns to this tab (recovers from sleeping mobile WebSockets)
+    const onFocus = () => cbRef.current();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") cbRef.current();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

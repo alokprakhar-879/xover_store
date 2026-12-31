@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dbClientForUser, requireAuth } from "@/lib/auth";
+import { fetchProfilesMap } from "@/lib/profiles-map";
 
 const createSaleSchema = z.object({
   idempotency_key: z.string().trim().min(6).max(120),
@@ -48,7 +49,6 @@ export async function GET(request: Request) {
       subtotal, discount_amount, tax_amount, grand_total, amount_paid, balance_due, change_returned,
       payment_method, payment_status, sale_status, reservation_expires_at, created_at,
       school:schools(id, name, code),
-      shopkeeper:profiles!sales_shopkeeper_id_fkey(id, full_name, username),
       invoices(id, invoice_number, invoice_type, is_cancelled),
       payments(id, payment_number, upi_reference_utr, status, amount_received, created_at)
     `
@@ -68,8 +68,20 @@ export async function GET(request: Request) {
   if (to) query = query.lte("created_at", `${to}T23:59:59.999+05:30`);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ sales: data ?? [] });
+  if (error) {
+    console.error("Sales GET error:", error.message);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const rows = (data ?? []) as Array<{ shopkeeper_id: string; [key: string]: unknown }>;
+  const profilesMap = await fetchProfilesMap(db, rows.map((r) => r.shopkeeper_id));
+
+  const sales = rows.map((r) => ({
+    ...r,
+    shopkeeper: profilesMap.get(r.shopkeeper_id) ?? { id: r.shopkeeper_id, full_name: "Staff", username: null },
+  }));
+
+  return NextResponse.json({ sales });
 }
 
 export async function POST(request: Request) {

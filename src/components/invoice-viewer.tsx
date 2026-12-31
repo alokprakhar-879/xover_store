@@ -43,14 +43,14 @@ export function InvoiceViewer({ invoice, onClose }: InvoiceViewerProps) {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => generateInvoicePdf(invoice, format)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="primary" onClick={() => generateInvoicePdf(invoice, format)}>
             <Download className="h-3.5 w-3.5" />
-            Download PDF
+            Download {format === "thermal" ? "80mm" : "A4"} PDF
           </Button>
-          <Button size="sm" variant="primary" onClick={handlePrint}>
+          <Button size="sm" variant="default" onClick={handlePrint}>
             <Printer className="h-3.5 w-3.5" />
-            Print
+            Print Bill
           </Button>
           {onClose && (
             <Button size="sm" variant="ghost" onClick={onClose}>

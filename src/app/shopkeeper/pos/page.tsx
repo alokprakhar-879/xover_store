@@ -309,10 +309,13 @@ export default function ShopkeeperPosPage() {
       if (paymentMethod === "CASH") {
         toast.success(`Invoice ${data.sale.invoice_number} created! Stock updated.`);
         setCheckoutOpen(false);
-        const invRes = await fetch(`/api/sales/${data.sale.sale_id}`);
+        const invRes = await fetch(`/api/sales/${data.sale.sale_id}`, { cache: "no-store" });
         if (invRes.ok) {
           const invData = await invRes.json();
           setInvoiceModal(buildInvoicePayloadFromSale(invData.sale, invData.settings));
+        } else {
+          const errData = await invRes.json().catch(() => ({}));
+          toast.error(errData.error || "Bill saved, but invoice preview failed to load. Open Sales History to print.");
         }
         resetPosAfterSale();
       } else {
@@ -361,10 +364,13 @@ export default function ShopkeeperPosPage() {
       if (action === "CONFIRM") {
         toast.success(`Payment verified! Invoice ${data.result.invoice_number} generated.`);
         setCheckoutOpen(false);
-        const invRes = await fetch(`/api/sales/${pendingUpi.sale_id}`);
+        const invRes = await fetch(`/api/sales/${pendingUpi.sale_id}`, { cache: "no-store" });
         if (invRes.ok) {
           const invData = await invRes.json();
           setInvoiceModal(buildInvoicePayloadFromSale(invData.sale, invData.settings));
+        } else {
+          const errData = await invRes.json().catch(() => ({}));
+          toast.error(errData.error || "Payment verified! Open Sales History to print your PDF bill.");
         }
         resetPosAfterSale();
       } else {
